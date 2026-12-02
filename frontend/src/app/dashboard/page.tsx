@@ -219,14 +219,60 @@ export default function DashboardPage() {
     if (!accountName.trim()) {
       errors.accountName = "Account label is required";
     }
-    if (!editingAccount && accountNumber.trim().length !== 4) {
+    const trimmedNumber = accountNumber.trim();
+    if (!trimmedNumber) {
       errors.accountNumber = "Last 4 digits are required";
+    } else if (!/^\d{4}$/.test(trimmedNumber)) {
+      errors.accountNumber = "Enter exactly 4 numeric digits (0-9)";
     }
     if (!editingAccount && method === "statement" && !statementFile) {
       errors.statementFile = "Please choose a statement file";
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
+  }
+
+  function handleNameChange(value: string) {
+    setAccountName(value);
+    if (value.trim()) {
+      setFieldErrors((prev) => {
+        if (!prev.accountName) return prev;
+        const next = { ...prev };
+        delete next.accountName;
+        return next;
+      });
+    }
+  }
+
+  function handleNumberChange(value: string) {
+    const hasInvalidChars = /[^0-9]/.test(value);
+    const digitsOnly = value.replace(/\D/g, "").slice(0, 4);
+    setAccountNumber(digitsOnly);
+    if (hasInvalidChars) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        accountNumber: "Numbers only — letters are not allowed",
+      }));
+      return;
+    }
+    setFieldErrors((prev) => {
+      if (!prev.accountNumber) return prev;
+      const next = { ...prev };
+      delete next.accountNumber;
+      return next;
+    });
+  }
+
+  function handleFileChange(file: File | null) {
+    setStatementFile(file);
+    if (file) {
+      setFieldErrors((prev) => {
+        if (!prev.statementFile) return prev;
+        const next = { ...prev };
+        delete next.statementFile;
+        return next;
+      });
+    }
   }
 
   async function connectAccount(event: FormEvent<HTMLFormElement>) {
@@ -284,7 +330,7 @@ export default function DashboardPage() {
         window.location.assign(connection.authorizationUrl);
         return;
       }
-      setNotice(`Statement ${statementFile ? `“${statementFile.name}” ` : ""}is ready for backend parsing.`);
+      setNotice(`Statement ${statementFile ? `“${statementFile.name}” ` : ""}is ready for processing.`);
     } catch (error: unknown) {
       setNotice(error instanceof Error ? error.message : "Unable to create the account.");
     } finally {
@@ -548,7 +594,7 @@ export default function DashboardPage() {
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
                           <span>Data connection</span>
-                          <b style={{ wordBreak: "break-word" }}>{selectedAccount.source === "banklink" ? "Banklink API sync" : "Statement import"}</b>
+                          <b style={{ wordBreak: "break-word" }}>{selectedAccount.source === "banklink" ? "Automatic bank sync" : "Statement import"}</b>
                         </div>
                         {selectedAccount.statementName && (
                           <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
@@ -597,9 +643,9 @@ export default function DashboardPage() {
           fieldErrors={fieldErrors}
           onBankChange={chooseBank}
           onMethodChange={setMethod}
-          onNameChange={setAccountName}
-          onNumberChange={setAccountNumber}
-          onFileChange={setStatementFile}
+          onNameChange={handleNameChange}
+          onNumberChange={handleNumberChange}
+          onFileChange={handleFileChange}
           onSubmit={connectAccount}
           onClose={() => { setShowConnect(false); setEditingAccount(null); setFieldErrors({}); }}
         />
@@ -674,7 +720,15 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
           
           <label className={fieldErrors.accountNumber ? "field-has-error" : ""} style={{ position: "relative", paddingBottom: fieldErrors.accountNumber ? "1.25rem" : undefined }}>
             Last four digits
-            <input value={accountNumber} onChange={(event) => onNumberChange(event.target.value)} inputMode="numeric" maxLength={4} placeholder="4821" required />
+            <input
+              value={accountNumber}
+              onChange={(event) => onNumberChange(event.target.value)}
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              placeholder="4821"
+              required
+            />
             {fieldErrors.accountNumber && (
               <span 
                 className="field-error" 
@@ -692,7 +746,7 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
                   <Icon name="link" size={17} />
                   <span>
                     <b>Connect with Banklink</b>
-                    <small>{isFnb ? "Hosted Banklink sandbox consent" : "Not available for this bank yet"}</small>
+                    <small>{isFnb ? "Hosted bank authorization" : "Not available for this bank yet"}</small>
                   </span>
                   {method === "banklink" && isFnb && <Icon name="check" size={15} />}
                 </button>
@@ -720,7 +774,7 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
                 </label>
               )}
               {method === "banklink" && (
-                <p className="connection-consent">You will be redirected to Banklink's hosted consent page. Banklink credentials never enter FINATS.</p>
+                <p className="connection-consent">You will be redirected to your bank&apos;s secure authorization page. Your banking credentials are never stored here.</p>
               )}
             </>
           )}

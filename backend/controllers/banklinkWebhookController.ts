@@ -99,20 +99,21 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
   const eventName = req.header("Banklink-Event") || "unknown";
 
   if (!banklinkConfig.webhookSecret) {
-    return res.status(503).json({ error: "BANKLINK_WEBHOOK_SECRET is not configured." });
+    console.error("Banklink webhook secret is not configured.");
+    return res.status(503).json({ error: "Service temporarily unavailable." });
   }
   if (!verifySignature(rawBody, signature, banklinkConfig.webhookSecret)) {
-    return res.status(401).json({ error: "Invalid Banklink webhook signature." });
+    return res.status(401).json({ error: "Invalid signature." });
   }
   if (!deliveryId) {
-    return res.status(400).json({ error: "Banklink-Delivery header is required." });
+    return res.status(400).json({ error: "Missing delivery identifier." });
   }
 
   let payload: BanklinkPayload;
   try {
     payload = JSON.parse(rawBody.toString("utf8")) as BanklinkPayload;
   } catch {
-    return res.status(400).json({ error: "Invalid webhook JSON." });
+    return res.status(400).json({ error: "Invalid request payload." });
   }
 
   const { data: storedEvent, error: storeError } = await supabase
@@ -125,7 +126,8 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
     return res.status(200).json({ received: true, duplicate: true });
   }
   if (storeError || !storedEvent) {
-    return res.status(500).json({ error: storeError?.message ?? "Unable to store webhook event." });
+    console.error("Failed to store webhook event:", storeError?.message);
+    return res.status(500).json({ error: "Unable to process request." });
   }
 
   try {
@@ -214,8 +216,9 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
 
     return res.status(200).json({ received: true, processed: true, transactions: rows.length });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unable to process Banklink webhook.";
-    await supabase.from("webhook_events").update({ processing_status: "failed", processed_at: new Date().toISOString(), error_message: message }).eq("id", storedEvent.id);
-    return res.status(500).json({ error: message });
+    const internalMessage = error instanceof Error ? error.message : "Unable to process webhook.";
+    console.error("Banklink webhook processing failed:", internalMessage);
+    await supabase.from("webhook_events").update({ processing_status: "failed", processed_at: new Date().toISOString(), error_message: internalMessage }).eq("id", storedEvent.id);
+    return res.status(500).json({ error: "Unable to process webhook." });
   }
 }

@@ -152,6 +152,16 @@ export default function TransactionsPage() {
   const [range, setRange] = useState("all");
   const [type, setType] = useState<"all" | "income" | "expense">("all");
   const [category, setCategory] = useState("all");
+  const [selectedTransaction, setSelectedTransaction] = useState<AccountTransaction | null>(null);
+
+  useEffect(() => {
+    if (!selectedTransaction) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedTransaction(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedTransaction]);
 
   useEffect(() => {
     listAccounts()
@@ -365,7 +375,20 @@ export default function TransactionsPage() {
                 {filteredTransactions.map((transaction) => {
                   const theme = getCategoryTheme(transaction.category);
                   return (
-                    <div className="transaction-table__row" role="row" key={transaction.id}>
+                    <div
+                      className="transaction-table__row transaction-table__row--clickable"
+                      role="row"
+                      tabIndex={0}
+                      key={transaction.id}
+                      onClick={() => setSelectedTransaction(transaction)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedTransaction(transaction);
+                        }
+                      }}
+                      aria-label={`View details for ${transaction.name}`}
+                    >
                       <span>{displayDate(transaction.date)}</span>
                       <span>
                         <b>{transaction.name}</b>
@@ -418,6 +441,118 @@ export default function TransactionsPage() {
           </section>
         </div>
       </main>
+
+      {selectedTransaction && (
+        <TransactionDetailModal
+          transaction={selectedTransaction}
+          account={selectedAccount}
+          onClose={() => setSelectedTransaction(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function TransactionDetailModal({
+  transaction,
+  account,
+  onClose,
+}: {
+  transaction: AccountTransaction;
+  account?: Account;
+  onClose: () => void;
+}) {
+  const theme = getCategoryTheme(transaction.category);
+  const isIncome = transaction.type === "income";
+
+  return (
+    <div
+      className="dashboard-modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="dashboard-modal transaction-detail-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="transaction-detail-title"
+      >
+        <div className="dashboard-modal__heading">
+          <div style={{ minWidth: 0, paddingRight: ".75rem" }}>
+            <p className="panel-kicker">Transaction details</p>
+            <h2 id="transaction-detail-title" style={{ wordBreak: "break-word" }}>
+              {transaction.name}
+            </h2>
+          </div>
+          <button
+            className="dashboard-icon-button"
+            type="button"
+            aria-label="Close transaction details"
+            onClick={onClose}
+          >
+            <Icon name="close" size={17} />
+          </button>
+        </div>
+
+        <div className="transaction-detail-hero">
+          <strong className={isIncome ? "is-income" : ""}>
+            {isIncome ? "+" : "-"}
+            {formatCurrency(transaction.amount, transaction.currency)}
+          </strong>
+          <div className="transaction-detail-badges">
+            <span className={`category-pill ${theme.pillClass}`}>
+              <span
+                className="category-badge-dot"
+                style={{ backgroundColor: theme.color, width: ".4rem", height: ".4rem" }}
+              />
+              {transaction.category}
+            </span>
+            <span className={`type-badge type-badge--${transaction.type}`}>
+              {transaction.type}
+            </span>
+          </div>
+        </div>
+
+        <div className="transaction-detail-grid">
+          <div>
+            <span>Date</span>
+            <b>{displayDate(transaction.date)}</b>
+          </div>
+          <div>
+            <span>Counterparty / Merchant</span>
+            <b>{transaction.counterparty || "Not specified"}</b>
+          </div>
+          <div>
+            <span>Reference</span>
+            <b style={{ wordBreak: "break-word" }}>{transaction.reference || "None"}</b>
+          </div>
+          {account && (
+            <div>
+              <span>Account</span>
+              <b>{account.name} · {account.bank} (•••• {account.number})</b>
+            </div>
+          )}
+          <div>
+            <span>Balance after transaction</span>
+            <b>
+              {transaction.balanceAfter == null
+                ? "Not recorded"
+                : formatCurrency(transaction.balanceAfter, transaction.currency)}
+            </b>
+          </div>
+          <div>
+            <span>Currency</span>
+            <b>{transaction.currency}</b>
+          </div>
+        </div>
+
+        <div className="dashboard-modal__actions" style={{ marginTop: "1.25rem" }}>
+          <button className="button button--primary" type="button" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

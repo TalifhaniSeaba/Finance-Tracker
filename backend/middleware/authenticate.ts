@@ -17,30 +17,32 @@ export const authenticate = async (
 
     if (!authHeader) {
       return res.status(401).json({
-        error: "Authorization header missing",
+        error: "Authentication required.",
       });
     }
 
-    const token = authHeader.replace("Bearer ", "");
+    const token = authHeader.replace("Bearer ", "").trim();
+    if (!token) {
+      return res.status(401).json({
+        error: "Authentication required.",
+      });
+    }
 
     const { data, error } = await supabase.auth.getUser(token);
 
     if (error || !data.user) {
       return res.status(401).json({
-        error: "Invalid or expired token",
+        error: "Invalid or expired session.",
       });
     }
 
-  
     req.user = data.user;
 
     next();
   } catch (err: unknown) {
-
-    const errorMessage =
-      err instanceof Error ? err.message : "An unknown error occurred";
+    console.error("Authentication error:", err);
     return res.status(500).json({
-      message: errorMessage,
+      error: "Unable to verify your session. Please try again.",
     });
   }
 };

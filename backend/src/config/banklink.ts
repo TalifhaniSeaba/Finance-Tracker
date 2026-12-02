@@ -12,7 +12,8 @@ export const banklinkConfig = {
 
 export async function banklinkRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!banklinkConfig.apiKey) {
-    throw new Error("BANKLINK_API_KEY is not configured on the backend.");
+    console.error("Banklink API key is missing in environment configuration.");
+    throw new Error("Bank connection service is currently unavailable.");
   }
 
   const response = await fetch(`${banklinkConfig.apiUrl}${path}`, {
@@ -26,8 +27,8 @@ export async function banklinkRequest<T>(path: string, options: RequestInit = {}
   const body = await response.json() as { data?: T; error?: { code?: string; message?: string } };
 
   if (!response.ok || !body.data) {
-    const code = body.error?.code ? `[${body.error.code}] ` : "";
-    throw new Error(`${code}${body.error?.message || `Banklink request failed (${response.status}).`}`);
+    console.error("Banklink upstream error:", response.status, body.error);
+    throw new Error("Unable to connect to the bank link service right now. Please try again.");
   }
 
   return body.data;

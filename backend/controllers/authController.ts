@@ -2,13 +2,27 @@ import { Request, Response } from "express";
 import { supabase } from "../src/config/supabase";
 
 
+function safeAuthErrorMessage(rawMessage: string | undefined, fallback: string): string {
+  const lower = (rawMessage ?? "").toLowerCase();
+  if (lower.includes("already registered") || lower.includes("already exists")) {
+    return "An account with this email already exists.";
+  }
+  if (lower.includes("invalid email")) {
+    return "Please enter a valid email address.";
+  }
+  if (lower.includes("password")) {
+    return "Password does not meet the minimum requirements.";
+  }
+  return fallback;
+}
+
 export const register = async (req: Request, res: Response) => {
   const { email, password, first_name, last_name } = req.body;
 
   try {
     if (!email || !password) {
       return res.status(400).json({
-        error: "Email and password are required",
+        error: "Email and password are required.",
       });
     }
 
@@ -18,8 +32,9 @@ export const register = async (req: Request, res: Response) => {
     });
 
     if (error || !data.user) {
+      if (error) console.error("Registration failed:", error.message);
       return res.status(400).json({
-        error: error?.message || "User creation failed",
+        error: safeAuthErrorMessage(error?.message, "Unable to create your account."),
       });
     }
 
@@ -35,8 +50,9 @@ export const register = async (req: Request, res: Response) => {
     ]);
 
     if (profileError) {
+      console.error("Profile creation failed:", profileError.message);
       return res.status(500).json({
-        error: profileError.message,
+        error: "Unable to complete registration. Please try again.",
       });
     }
 
@@ -48,11 +64,9 @@ export const register = async (req: Request, res: Response) => {
       },
     });
   } catch (err: unknown) {
-
-    const message =
-      err instanceof Error ? err.message : "An unknown error occurred";
+    console.error("Unexpected registration error:", err);
     return res.status(500).json({
-      message
+      error: "Unable to complete registration. Please try again.",
     });
   }
 };
@@ -63,7 +77,7 @@ export const login = async (req: Request, res: Response) => {
   try {
     if (!email || !password) {
       return res.status(400).json({
-        error: "Email and password are required",
+        error: "Email and password are required.",
       });
     }
 
@@ -72,22 +86,28 @@ export const login = async (req: Request, res: Response) => {
       password,
     });
 
-    if (error) {
+    if (error || !data.user || !data.session) {
+      if (error) console.error("Login failed:", error.message);
       return res.status(401).json({
-        error: error.message,
+        error: "Invalid email or password.",
       });
     }
 
     return res.status(200).json({
       message: "Login successful",
-      user: data.user,
-      session: data.session,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+      },
+      session: {
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      },
     });
   } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : "An unknown error occurred";
+    console.error("Unexpected login error:", err);
     return res.status(500).json({
-      message
+      error: "Unable to sign in right now. Please try again.",
     });
   }
 };
@@ -97,8 +117,9 @@ export const logout = async (_req: Request, res: Response) => {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
+      console.error("Logout failed:", error.message);
       return res.status(400).json({
-        error: error.message,
+        error: "Unable to sign out right now.",
       });
     }
 
@@ -106,11 +127,9 @@ export const logout = async (_req: Request, res: Response) => {
       message: "Logged out successfully",
     });
   } catch (err: unknown) {
-
-    const message =
-      err instanceof Error ? err.message : "An unknown error occurred";   
+    console.error("Unexpected logout error:", err);
     return res.status(500).json({
-      message
+      error: "Unable to sign out right now.",
     });
   }
 };
@@ -122,32 +141,35 @@ export const getCurrentUser = async (req: Request, res: Response) => {
 
     if (!authHeader) {
       return res.status(401).json({
-        error: "Authorization header missing",
+        error: "Authentication required.",
       });
     }
 
-    const token = authHeader.replace("Bearer ", "");
+    const token = authHeader.replace("Bearer ", "").trim();
+    if (!token) {
+      return res.status(401).json({
+        error: "Authentication required.",
+      });
+    }
 
     const { data, error } = await supabase.auth.getUser(token);
 
     if (error || !data.user) {
       return res.status(401).json({
-        error: error?.message || "Invalid token",
+        error: "Invalid or expired session.",
       });
     }
 
     return res.status(200).json({
-      user: data.user,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+      },
     });
   } catch (error: unknown) {
-
-    const message = error instanceof Error
-            ? error.message
-            : "An unexpected error occurred";
-
-
+    console.error("Unexpected user lookup error:", error);
     return res.status(500).json({
-      message
+      error: "Unable to retrieve account details.",
     });
   }
 };

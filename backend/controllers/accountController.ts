@@ -51,7 +51,8 @@ export async function listAccounts(req: AuthRequest, res: Response) {
     .order("created_at", { ascending: true });
 
   if (error) {
-    return res.status(500).json({ error: error.message });
+    console.error("Failed to list accounts:", error.message);
+    return res.status(500).json({ error: "Unable to load accounts right now." });
   }
 
   return res.status(200).json({ accounts: (data ?? []).map(toAccount) });
@@ -68,14 +69,14 @@ export async function createAccount(req: AuthRequest, res: Response) {
 
   const trimmedName = name?.trim();
   const trimmedBank = bank?.trim();
-  const normalizedLast4 = last4?.replace(/\D/g, "").slice(-4);
+  const rawLast4 = last4?.trim() ?? "";
 
   if (!trimmedName || !trimmedBank || !source || !["banklink", "statement"].includes(source)) {
     return res.status(400).json({ error: "Account name, bank, and a valid connection method are required." });
   }
 
-  if (normalizedLast4 && normalizedLast4.length !== 4) {
-    return res.status(400).json({ error: "The account number must contain four digits." });
+  if (!/^\d{4}$/.test(rawLast4)) {
+    return res.status(400).json({ error: "The last 4 digits must contain 4 numbers only." });
   }
 
   const { data, error } = await supabase
@@ -83,7 +84,7 @@ export async function createAccount(req: AuthRequest, res: Response) {
     .insert({
       user_id: req.user!.id,
       name: trimmedName,
-      account_last4: normalizedLast4 || null,
+      account_last4: rawLast4,
       status: "pending",
       metadata: {
         bank: trimmedBank,
@@ -95,7 +96,8 @@ export async function createAccount(req: AuthRequest, res: Response) {
     .single();
 
   if (error || !data) {
-    return res.status(500).json({ error: error?.message ?? "Unable to create account." });
+    console.error("Failed to create account:", error?.message);
+    return res.status(500).json({ error: "Unable to create account right now." });
   }
 
   return res.status(201).json({ account: toAccount(data) });
@@ -162,7 +164,8 @@ export async function startBanklinkConnection(req: AuthRequest, res: Response) {
     .single();
 
   if (connectionError || !connection) {
-    return res.status(500).json({ error: connectionError?.message ?? "Unable to save the Banklink connection." });
+    console.error("Failed to save connection:", connectionError?.message);
+    return res.status(500).json({ error: "Unable to save the bank connection." });
   }
 
   const updatedMetadata = { ...metadata, banklink_reference: reference, link_request_id: requestData.id, link_request_url: requestData.url };
@@ -175,11 +178,12 @@ export async function startBanklinkConnection(req: AuthRequest, res: Response) {
     .single();
 
   if (updateError || !updatedAccount) {
+    console.error("Failed to update account connection:", updateError?.message);
     await supabase.from("bank_connections").delete().eq("id", connection.id).eq("user_id", req.user!.id);
-    return res.status(500).json({ error: updateError?.message ?? "Unable to connect the account." });
+    return res.status(500).json({ error: "Unable to connect the account." });
   }
 
-  return res.status(200).json({ account: toAccount(updatedAccount), connection, authorizationUrl: requestData.url });
+  return res.status(200).json({ account: toAccount(updatedAccount), authorizationUrl: requestData.url });
 }
 
 export async function listAccountTransactions(req: AuthRequest, res: Response) {
@@ -190,7 +194,10 @@ export async function listAccountTransactions(req: AuthRequest, res: Response) {
     .eq("user_id", req.user!.id)
     .order("transaction_date", { ascending: false });
 
-  if (error) return res.status(500).json({ error: error.message });
+  if (error) {
+    console.error("Failed to list transactions:", error.message);
+    return res.status(500).json({ error: "Unable to load transactions right now." });
+  }
 
   return res.status(200).json({ transactions: (data ?? []).map((transaction) => ({
     id: transaction.id,
@@ -230,10 +237,16 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
   const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const storagePath = `${req.user!.id}/${accountId}/${importId}-${safeFileName}`;
   const { error: uploadError } = await supabase.storage.from("statements").upload(storagePath, buffer, { contentType: mimeType || "text/csv", upsert: false });
-  if (uploadError) return res.status(500).json({ error: `Unable to store statement: ${uploadError.message}` });
+  if (uploadError) {
+    console.error("Failed to store statement file:", uploadError.message);
+    return res.status(500).json({ error: "Unable to store the uploaded statement. Please try again." });
+  }
 
   const { data: statementImport, error: importError } = await supabase.from("statement_imports").insert({ id: importId, user_id: req.user!.id, account_id: accountId, file_name: fileName, storage_path: storagePath, mime_type: mimeType || "text/csv", file_size_bytes: buffer.byteLength, status: "processing" }).select("id").single();
-  if (importError || !statementImport) return res.status(500).json({ error: importError?.message ?? "Unable to create statement import." });
+  if (importError || !statementImport) {
+    console.error("Failed to initialize statement import:", importError?.message);
+    return res.status(500).json({ error: "Unable to start statement processing. Please try again." });
+  }
 
   try {
     const expectedBank = String(((account.metadata ?? {}) as Record<string, unknown>).bank ?? "");
@@ -306,9 +319,12 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
     await supabase.from("statement_imports").update({ status: "completed", transaction_count: rows.length, processed_at: now, metadata: { period_start: periodStart, period_end: periodEnd, parsed_count: parsed.length, new_count: rows.length, overlap_count: overlapCount } }).eq("id", importId);
     return res.status(201).json({ import: { id: importId, status: "completed", transactionCount: rows.length, parsedCount: parsed.length, overlapCount, periodStart, periodEnd }, account: toAccount(updatedAccount) });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unable to parse statement.";
-    await supabase.from("statement_imports").update({ status: "failed", error_message: message }).eq("id", importId);
-    return res.status(422).json({ error: message });
+    const internalMessage = error instanceof Error ? error.message : "Unable to parse statement.";
+    console.error("Statement import failed:", internalMessage);
+    await supabase.from("statement_imports").update({ status: "failed", error_message: internalMessage }).eq("id", importId);
+    const isStatementContentError = /statement|unsupported|password|scanned|readable|transaction rows|csv|pdf/i.test(internalMessage) && !/relation|column|constraint|sql|postgres|supabase|schema|bucket/i.test(internalMessage);
+    const publicMessage = isStatementContentError ? internalMessage : "Unable to process this statement file. Please check the file and try again.";
+    return res.status(422).json({ error: publicMessage });
   }
 }
 
@@ -317,13 +333,13 @@ export async function updateAccount(req: AuthRequest, res: Response) {
   const { name, bank, last4 } = req.body as { name?: string; bank?: string; last4?: string };
   const trimmedName = name?.trim();
   const trimmedBank = bank?.trim();
-  const normalizedLast4 = last4?.replace(/\D/g, "").slice(-4);
+  const rawLast4 = last4?.trim() ?? "";
 
   if (!trimmedName || !trimmedBank) {
     return res.status(400).json({ error: "Account name and bank are required." });
   }
-  if (normalizedLast4 && normalizedLast4.length !== 4) {
-    return res.status(400).json({ error: "The account number must contain four digits." });
+  if (!/^\d{4}$/.test(rawLast4)) {
+    return res.status(400).json({ error: "The last 4 digits must contain 4 numbers only." });
   }
 
   const { data: current, error: currentError } = await supabase
@@ -340,7 +356,7 @@ export async function updateAccount(req: AuthRequest, res: Response) {
     .from("bank_accounts")
     .update({
       name: trimmedName,
-      account_last4: normalizedLast4 || null,
+      account_last4: rawLast4,
       metadata: { ...metadata, bank: trimmedBank },
     })
     .eq("id", accountId)
@@ -348,7 +364,10 @@ export async function updateAccount(req: AuthRequest, res: Response) {
     .select("id, name, account_last4, balance, currency, status, last_synced_at, metadata, created_at")
     .single();
 
-  if (error || !data) return res.status(500).json({ error: error?.message ?? "Unable to update account." });
+  if (error || !data) {
+    console.error("Failed to update account:", error?.message);
+    return res.status(500).json({ error: "Unable to update account right now." });
+  }
   return res.status(200).json({ account: toAccount(data) });
 }
 
@@ -359,6 +378,9 @@ export async function deleteAccount(req: AuthRequest, res: Response) {
     .eq("id", req.params.accountId)
     .eq("user_id", req.user!.id);
 
-  if (error) return res.status(500).json({ error: error.message });
+  if (error) {
+    console.error("Failed to delete account:", error.message);
+    return res.status(500).json({ error: "Unable to delete account right now." });
+  }
   return res.status(204).send();
 }

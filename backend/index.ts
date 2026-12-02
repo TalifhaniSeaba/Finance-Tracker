@@ -1,4 +1,4 @@
-import express from "express"
+import express, { NextFunction, Request, Response } from "express"
 import authRoutes from "./Routes/authRoutes"
 import accountRoutes from "./Routes/accountRoutes"
 import dotenv from "dotenv"
@@ -8,6 +8,7 @@ import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
 dotenv.config();
 
 const app = express();
+app.disable("x-powered-by");
 
 
 
@@ -26,12 +27,21 @@ app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
 
 
-app.get("/", (req, res) => {
-  res.send("Backend is running ");
+app.get("/", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error("Unhandled request error:", err);
+  if (res.headersSent) {
+    _next(err);
+    return;
+  }
+  res.status(400).json({ error: "Unable to process your request." });
 });
 
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
