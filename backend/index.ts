@@ -4,7 +4,7 @@ import accountRoutes from "./Routes/accountRoutes"
 import dotenv from "dotenv"
 import cors from "cors"
 import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
-
+import analyticsRoutes from "./Routes/analyticsRoutes"
 dotenv.config();
 
 const app = express();
@@ -25,6 +25,7 @@ app.use(express.json({ limit: "15mb" }));
 
 app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
+app.use("/api/analytics", analyticsRoutes);
 
 
 app.get("/", (_req, res) => {

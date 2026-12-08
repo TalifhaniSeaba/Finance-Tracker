@@ -26,10 +26,10 @@ function NavIcon({ name }: { name: NavIcon }) {
 const items: { label: string; icon: NavIcon; href?: string; disabled?: boolean }[] = [
   { label: "Overview", icon: "grid", href: "/dashboard" },
   { label: "Transactions", icon: "arrow", href: "/transactions" },
-  { label: "Analytics", icon: "chart", disabled: true },
-  { label: "Budgets", icon: "wallet", disabled: true },
-  { label: "Savings goals", icon: "target", disabled: true },
-  { label: "Reports", icon: "file", disabled: true },
+  { label: "Analytics", icon: "chart", href: "/analytics" },
+  { label: "Budgets", icon: "wallet", href: "/budgets" },
+  { label: "Savings goals", icon: "target", href: "/savings-goals" },
+  { label: "Reports", icon: "file", href: "/reports" },
 ];
 
 export default function DashboardNavbar() {
