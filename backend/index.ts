@@ -1,11 +1,14 @@
-import express from "express"
+import express, { NextFunction, Request, Response } from "express"
 import authRoutes from "./Routes/authRoutes"
+import accountRoutes from "./Routes/accountRoutes"
 import dotenv from "dotenv"
 import cors from "cors"
-
+import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
+import analyticsRoutes from "./Routes/analyticsRoutes"
 dotenv.config();
 
 const app = express();
+app.disable("x-powered-by");
 
 
 
@@ -17,17 +20,43 @@ app.use(cors({
 
 
 
-app.use(express.json());
+app.post("/api/webhooks/banklink", express.raw({ type: "application/json" }), handleBanklinkWebhook);
+app.use(express.json({ limit: "15mb" }));
 
 app.use("/api/auth", authRoutes);
+app.use("/api/accounts", accountRoutes);
+app.use("/api/analytics", analyticsRoutes);
 
 
-app.get("/", (req, res) => {
-  res.send("Backend is running ");
+app.get("/", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error("Unhandled request error:", err);
+  if (res.headersSent) {
+    _next(err);
+    return;
+  }
+
+  const status =
+    typeof err === "object" &&
+    err !== null &&
+    "status" in err &&
+    typeof err.status === "number" &&
+    Number.isInteger(err.status) &&
+    err.status >= 400 &&
+    err.status <= 599
+      ? err.status
+      : 500;
+
+  res.status(status).json({
+    error: status < 500 ? "Unable to process your request." : "An unexpected server error occurred.",
+  });
 });
 
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
