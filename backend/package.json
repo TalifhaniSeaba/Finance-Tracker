@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx services/statementParser.test.ts",
+    "test": "tsx services/statementParser.test.ts && tsx services/analyticsServices.test.ts",
     "dev": "tsx index.ts",
     "start": "tsx index.ts",
     "lint": "eslint ."

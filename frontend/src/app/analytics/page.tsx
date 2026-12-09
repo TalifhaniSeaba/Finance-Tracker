@@ -558,12 +558,15 @@ export default function AnalyticsPage() {
               className="grid grid-cols-2 lg:grid-cols-4 gap-4"
             >
               <div className="rounded-2xl border border-(--border) bg-(--surface) p-4">
-                <span className="panel-kicker">Account Balance</span>
+                <span className="panel-kicker">Current Account Balance</span>
                 <p className="text-xl font-extrabold text-foreground mt-1 tabular-nums">
                   {formatZAR(selectedAccount.balance)}
                 </p>
                 <p className="text-[11px] text-(--foreground-muted) mt-0.5">
-                  {selectedAccount.bank_name} · {selectedAccount.connection_method}
+                  {selectedAccount.balance_as_of
+                    ? `Balance as of ${selectedAccount.balance_as_of}`
+                    : 'Latest reported balance'}{' '}
+                  · {selectedAccount.bank_name} · {selectedAccount.connection_method}
                 </p>
               </div>
               <div className="rounded-2xl border border-(--border) bg-(--surface) p-4">
@@ -604,7 +607,7 @@ export default function AnalyticsPage() {
           
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <section
-              className="lg:col-span-8 min-w-0 rounded-2xl border border-(--border) bg-(--surface) p-6 flex flex-col justify-between"
+              className="lg:col-span-8 min-w-0 rounded-2xl border border-(--border) bg-(--surface) p-6 flex flex-col"
               style={{ boxShadow: 'var(--shadow)' }}
             >
               <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
@@ -630,7 +633,7 @@ export default function AnalyticsPage() {
                 </div>
               </div>
 
-              <div className="h-80 w-full min-w-0">
+              <div className="flex-1 min-h-80 w-full min-w-0">
                 {incomeSpendingTrend.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center rounded-xl border border-dashed border-(--border) bg-(--surface-muted)/50 p-6">
                     <p className="text-sm font-bold text-foreground">No cash flow data for this period</p>
@@ -733,6 +736,12 @@ export default function AnalyticsPage() {
                           ? `${selectedAccount.bank_name} · ${selectedAccount.name}`
                           : 'Account audit & recommendations'}
                       </p>
+                      <p
+                        className="text-[10px]"
+                        style={{ color: 'color-mix(in srgb, var(--on-primary) 62%, transparent)' }}
+                      >
+                        Selected window: {period.start} to {period.end}
+                      </p>
                     </div>
                   </div>
 
@@ -773,7 +782,7 @@ export default function AnalyticsPage() {
                     >
                       <div>
                         <span className="text-[10px] font-extrabold uppercase tracking-widest text-(--accent-strong)">
-                          Health Score
+                          AI-Estimated Health Score
                         </span>
                         <p
                           className="text-xs mt-1 leading-relaxed"
@@ -1242,9 +1251,12 @@ export default function AnalyticsPage() {
             {/* Portfolio KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-xl p-4 bg-(--surface-muted) border border-(--border)">
-                <span className="panel-kicker">Combined Balance</span>
+                <span className="panel-kicker">Combined Current Balance</span>
                 <p className="text-lg font-extrabold text-foreground mt-1 tabular-nums">
                   {formatZAR(allAccountsSummary.totalBalance)}
+                </p>
+                <p className="text-[11px] text-(--foreground-muted) mt-0.5">
+                  Latest reported balances; statement dates may differ.
                 </p>
               </div>
               <div className="rounded-xl p-4 bg-(--surface-muted) border border-(--border)">
@@ -1278,7 +1290,10 @@ export default function AnalyticsPage() {
             {/* Multi-Account Balance Comparison + Per-Account Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 min-w-0 flex flex-col h-72">
-                <h3 className="panel-kicker mb-3 shrink-0">All Accounts Balance Comparison</h3>
+                <h3 className="panel-kicker mb-1 shrink-0">All Accounts Balance History</h3>
+                <p className="text-[11px] text-(--foreground-muted) mb-3">
+                  Monthly balance observations across all statement history; gaps mean no recorded balance.
+                </p>
                 <div className="flex-1 min-h-0 w-full">
                   {allAccountsSummary.balanceTrends.length === 0 ||
                   allAccountsSummary.accountNames.length === 0 ? (
@@ -1319,6 +1334,7 @@ export default function AnalyticsPage() {
                             name={series.name}
                             stroke={CHART_PALETTE[idx % CHART_PALETTE.length]}
                             strokeWidth={2.5}
+                            connectNulls={false}
                             dot={{ r: 2.5 }}
                           />
                         ))}

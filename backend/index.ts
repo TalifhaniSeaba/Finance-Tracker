@@ -38,7 +38,21 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     _next(err);
     return;
   }
-  res.status(400).json({ error: "Unable to process your request." });
+
+  const status =
+    typeof err === "object" &&
+    err !== null &&
+    "status" in err &&
+    typeof err.status === "number" &&
+    Number.isInteger(err.status) &&
+    err.status >= 400 &&
+    err.status <= 599
+      ? err.status
+      : 500;
+
+  res.status(status).json({
+    error: status < 500 ? "Unable to process your request." : "An unexpected server error occurred.",
+  });
 });
 
 const PORT = process.env.PORT || 5000;

@@ -48,6 +48,8 @@ jobs:
         if: always() && steps.frontend-tests.outcome == 'failure'
         run: echo "::error::Frontend tests failed. Review the test output above."
 
+      - name: Build Frontend
+        run: pnpm build
 
 
   backend-tests:
@@ -74,6 +76,9 @@ jobs:
 
       - name: Run Lint
         run: pnpm lint
+
+      - name: Type-check Backend
+        run: pnpm exec tsc --noEmit
 
       - name: Run Tests
         id: backend-tests

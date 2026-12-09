@@ -11,6 +11,14 @@ const getGenAiModule = () => {
   return genAiModulePromise;
 };
 
+const getHttpErrorStatus = (err: unknown): number | undefined => {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const status = 'status' in err ? err.status : undefined;
+  if (typeof status === 'number' && Number.isInteger(status)) return status;
+  const statusCode = 'statusCode' in err ? err.statusCode : undefined;
+  return typeof statusCode === 'number' && Number.isInteger(statusCode) ? statusCode : undefined;
+};
+
 const formatUtcDate = (d: Date): string => d.toISOString().split('T')[0];
 
 const parseUtcDate = (value: string): Date | null => {
@@ -603,12 +611,6 @@ const { data: allTxRows, error: txErr } = await supabase
   });
 
   //All Bank Accounts Summary
-  const allInRange = txs.filter(
-    (tx) => tx.transaction_date >= allWin.startStr && tx.transaction_date <= allWin.endStr
-  );
-  const allDistinctMonths = new Set(allInRange.map((t) => t.transaction_date.slice(0, 7)));
-  const allBucketBy = allWin.bucketBy === 'month' && allDistinctMonths.size <= 1 ? 'day' : allWin.bucketBy;
-
   const totalBalance = accountProfiles.reduce((sum, a) => sum + a.balance, 0);
   let allIncome = 0;
   let allSpending = 0;
@@ -620,8 +622,6 @@ const { data: allTxRows, error: txErr } = await supabase
       txCount: number;
       cats: Record<string, number>;
       latestTxDate: string | null;
-      lastKnownBal: number | null;
-      balSeries: Record<string, number>;
     }
   > = {};
 
@@ -632,30 +632,25 @@ const { data: allTxRows, error: txErr } = await supabase
       txCount: 0,
       cats: {},
       latestTxDate: null,
-      lastKnownBal: null,
-      balSeries: {},
     };
   }
 
-  const allTimelineKeys = new Set<string>();
+  const portfolioBalanceByMonth: Record<string, Record<string, string | number>> = {};
   for (const tx of txs) {
     const m = perAccountMetrics[tx.account_id];
     if (!m) continue;
     if (!m.latestTxDate || tx.transaction_date > m.latestTxDate) {
       m.latestTxDate = tx.transaction_date;
     }
-    if (tx.transaction_date < allWin.startStr && tx.balance_after !== null) {
-      m.lastKnownBal = Number(tx.balance_after);
+    if (tx.balance_after !== null) {
+      const month = tx.transaction_date.slice(0, 7);
+      portfolioBalanceByMonth[month] = portfolioBalanceByMonth[month] || { month };
+      portfolioBalanceByMonth[month][tx.account_id] = Number(tx.balance_after);
     }
+
     if (tx.transaction_date >= allWin.startStr && tx.transaction_date <= allWin.endStr) {
       const absAmt = Math.abs(Number(tx.amount));
-      const key = allBucketBy === 'day' ? tx.transaction_date : tx.transaction_date.slice(0, 7);
-      allTimelineKeys.add(key);
       m.txCount += 1;
-
-      if (tx.balance_after !== null) {
-        m.balSeries[key] = Number(tx.balance_after);
-      }
 
       if (tx.transaction_type === 'income') {
         m.income += absAmt;
@@ -669,21 +664,22 @@ const { data: allTxRows, error: txErr } = await supabase
     }
   }
 
-  const sortedAllKeys = [...allTimelineKeys].sort();
-  const runningBalances: Record<string, number> = Object.fromEntries(
-    accountProfiles.map((acc) => [acc.id, perAccountMetrics[acc.id]?.lastKnownBal ?? acc.balance])
-  );
-  const allBalanceTrends = sortedAllKeys.map((key) => {
-    const row: Record<string, string | number> = { month: key };
-    for (const acc of accountProfiles) {
-      const bal = perAccountMetrics[acc.id]?.balSeries[key];
-      if (bal !== undefined) {
-        runningBalances[acc.id] = bal;
-      }
-      row[acc.id] = Number((runningBalances[acc.id] ?? acc.balance).toFixed(2));
+  const observedMonths = Object.keys(portfolioBalanceByMonth).sort();
+  const allBalanceTrends: Array<Record<string, string | number>> = [];
+  if (observedMonths.length > 0) {
+    const firstObservedMonth = parseUtcDate(`${observedMonths[0]}-01`);
+    const lastObservedMonth = parseUtcDate(`${observedMonths[observedMonths.length - 1]}-01`);
+    if (!firstObservedMonth || !lastObservedMonth) {
+      throw new Error('Unable to build portfolio balance history from invalid transaction dates.');
     }
-    return row;
-  });
+
+    const monthCursor = new Date(firstObservedMonth);
+    while (monthCursor <= lastObservedMonth) {
+      const month = formatUtcDate(monthCursor).slice(0, 7);
+      allBalanceTrends.push(portfolioBalanceByMonth[month] || { month });
+      monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1);
+    }
+  }
 
   const { selectedAnomalies, allAnomaliesCount } = await detectAndSyncAnomalies(
     userId,
@@ -803,6 +799,8 @@ export const generateFinancialInsights = async (
   const prompt = `
 You are an expert personal finance analyst for a South African user (currency: ZAR).
 Analyze the SELECTED BANK ACCOUNT in depth while also considering the user's ALL-ACCOUNTS PORTFOLIO context.
+Use the selected account period as the primary window. The portfolio summary includes its own period; if it differs, state that distinction and do not compare period totals as if they cover the same dates.
+Treat the health score as a qualitative estimate grounded only in the supplied figures. Do not invent transaction history, and only estimate savings when supported by the supplied data.
 In your executive summary, insights, and recommendations, explicitly reference:
 - The selected bank account name, bank, current balance (ZAR), connection method, and balance runway/liquidity relative to spending.
 - Specific ZAR figures, category percentages, Needs/Wants/Savings ratios, largest inflows/outflows, merchant names, and anomalies.
@@ -827,12 +825,20 @@ ${JSON.stringify(
       amountZar: tx.absAmt,
       category: tx.category,
     })),
-    anomalies: analyticsData.anomalies.map((a) => ({
-      type: a.anomaly_type,
-      explanation: a.explanation,
-      merchant: a.transactions?.counterparty || a.transactions?.description,
-    })),
+    anomalies: analyticsData.anomalies
+      .filter(
+        (a) =>
+          a.transactions &&
+          a.transactions.transaction_date >= analyticsData.period.start &&
+          a.transactions.transaction_date <= analyticsData.period.end
+      )
+      .map((a) => ({
+        type: a.anomaly_type,
+        explanation: a.explanation,
+        merchant: a.transactions?.counterparty || a.transactions?.description,
+      })),
     allBankAccountsSummary: {
+      period: analyticsData.allAccountsSummary.period,
       totalBalanceZar: analyticsData.allAccountsSummary.totalBalance,
       totalIncomeZar: analyticsData.allAccountsSummary.totalIncome,
       totalSpendingZar: analyticsData.allAccountsSummary.totalSpending,
@@ -855,44 +861,47 @@ ${JSON.stringify(
 )}
 `;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          healthScore: { type: Type.INTEGER },
-          executiveSummary: { type: Type.STRING },
-          insights: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                detail: { type: Type.STRING },
-                sentiment: { type: Type.STRING, enum: ['positive', 'warning', 'critical'] },
-              },
-              required: ['title', 'detail', 'sentiment'],
+  const config = {
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        healthScore: { type: Type.INTEGER },
+        executiveSummary: { type: Type.STRING },
+        insights: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              detail: { type: Type.STRING },
+              sentiment: { type: Type.STRING, enum: ['positive', 'warning', 'critical'] },
             },
-          },
-          recommendations: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                action: { type: Type.STRING },
-                estimatedMonthlySavingsZar: { type: Type.NUMBER },
-                priority: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
-              },
-              required: ['action', 'estimatedMonthlySavingsZar', 'priority'],
-            },
+            required: ['title', 'detail', 'sentiment'],
           },
         },
-        required: ['healthScore', 'executiveSummary', 'insights', 'recommendations'],
+        recommendations: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              action: { type: Type.STRING },
+              estimatedMonthlySavingsZar: { type: Type.NUMBER },
+              priority: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+            },
+            required: ['action', 'estimatedMonthlySavingsZar', 'priority'],
+          },
+        },
       },
+      required: ['healthScore', 'executiveSummary', 'insights', 'recommendations'],
     },
+  };
+
+  const generate = (model: string) => ai.models.generateContent({ model, contents: prompt, config });
+  const response = await generate('gemini-3.8-flash').catch((err: unknown) => {
+    if (getHttpErrorStatus(err) !== 503) throw err;
+    console.warn('Gemini 3.8 Flash is unavailable; retrying with Gemini 3.6 Flash.');
+    return generate('gemini-3.6-flash');
   });
 
   const reportData = JSON.parse(response.text || '{}') as AiReportData;

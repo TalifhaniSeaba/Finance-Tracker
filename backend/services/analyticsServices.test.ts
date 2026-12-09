@@ -47,6 +47,18 @@ async function runTests() {
   
   const mockTransactions = [
     {
+      id: 'tx-4',
+      account_id: 'acc-cap',
+      transaction_date: '2024-01-15',
+      description: 'Historical balance',
+      counterparty: null,
+      amount: 100,
+      balance_after: 22000,
+      transaction_type: 'expense',
+      category: 'Other',
+      currency: 'ZAR',
+    },
+    {
       id: 'tx-1',
       account_id: 'acc-fnb',
       transaction_date: '2026-03-10',
@@ -114,10 +126,24 @@ async function runTests() {
       ];
     assert.strictEqual(portfolioTrend?.['acc-fnb'], 15000);
     assert.strictEqual(portfolioTrend?.['acc-cap'], 25000);
+    const historicalPoint = payload30d.allAccountsSummary.balanceTrends.find(
+      (point) => point.month === '2024-01'
+    );
+    assert.strictEqual(historicalPoint?.['acc-cap'], 22000);
+    assert.strictEqual('acc-fnb' in (historicalPoint ?? {}), false);
+    const emptyMonth = payload30d.allAccountsSummary.balanceTrends.find(
+      (point) => point.month === '2024-02'
+    );
+    assert.strictEqual('acc-cap' in (emptyMonth ?? {}), false);
 
     const payload7d = await getAnalyticsPayload('user-1', { range: '7d', accountId: 'acc-fnb' });
     assert.strictEqual(payload7d.selectedSummary.totalIncome, 18000);
     assert.strictEqual(payload7d.selectedSummary.totalSpending, 0);
+    assert.strictEqual(
+      payload7d.allAccountsSummary.balanceTrends.find((point) => point.month === '2024-01')?.['acc-cap'],
+      22000,
+      'Portfolio balance history should retain statement observations outside the selected period.'
+    );
 
     console.log('All analyticsServices tests passed.');
   } finally {

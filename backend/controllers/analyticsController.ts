@@ -12,6 +12,33 @@ interface AuthenticatedRequest extends Request {
   user?: { id: string };
 }
 
+function getErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const value = 'status' in err ? err.status : 'statusCode' in err ? err.statusCode : undefined;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 400 && value <= 599
+    ? value
+    : undefined;
+}
+
+function getAiFailureMessage(status: number | undefined): string {
+  if (status === 400) {
+    return 'Gemini rejected the request. Check model availability and the response schema; see the backend log for details.';
+  }
+  if (status === 401 || status === 403) {
+    return 'Gemini authentication failed. Verify the backend API key and its Generative Language API access.';
+  }
+  if (status === 404) {
+    return 'The configured Gemini model is unavailable to this API key. Check the model ID and API access.';
+  }
+  if (status === 503) {
+    return 'Gemini is temporarily unavailable due to high demand. Try again shortly.';
+  }
+  if (status === 429) {
+    return 'Gemini quota or rate limit reached. Check the API project billing and usage limits.';
+  }
+  return 'The AI provider could not generate insights. Check the backend log for details.';
+}
+
 const VALID_RANGES = new Set<AnalyticsRange>(['7d', '30d', '1m', '3m']);
 
 function parseAnalyticsQuery(query: Record<string, unknown>) {
@@ -59,8 +86,15 @@ export const getAiInsights = async (req: AuthenticatedRequest, res: Response, ne
     const refresh = req.query.refresh === 'true';
     const analytics = await getAnalyticsPayload(userId, parseAnalyticsQuery(req.query));
 
-    const aiReport = await generateFinancialInsights(userId, analytics, refresh);
-    res.json(aiReport);
+    try {
+      const aiReport = await generateFinancialInsights(userId, analytics, refresh);
+      res.json(aiReport);
+    } catch (aiErr) {
+      const status = getErrorStatus(aiErr);
+      const message = aiErr instanceof Error ? aiErr.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]') : 'Unknown provider error';
+      console.error('Analytics AI generation failed:', { status, message });
+      res.status(502).json({ error: getAiFailureMessage(status) });
+    }
   } catch (err) {
     next(err);
   }
