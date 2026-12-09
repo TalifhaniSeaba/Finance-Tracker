@@ -1,6 +1,4 @@
 import assert from 'node:assert';
-import { getAnalyticsPayload } from './analyticsServices';
-import { supabase } from '../src/config/supabase';
 
 function createQueryChain(result: { data: unknown; error: null | { message: string } }) {
   const chain: Record<string, unknown> = {
@@ -17,6 +15,11 @@ function createQueryChain(result: { data: unknown; error: null | { message: stri
 }
 
 async function runTests() {
+  process.env.SUPABASE_URL ??= 'http://127.0.0.1:54321';
+  process.env.SUPABASE_SECRET_KEY ??= 'analytics-test-service-key';
+  const { getAnalyticsPayload } = await import('./analyticsServices.js');
+  const { supabase } = await import('../src/config/supabase.js');
+
   const mockAccounts = [
     {
       id: 'acc-fnb',
