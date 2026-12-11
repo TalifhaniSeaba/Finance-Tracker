@@ -6,6 +6,7 @@
   "scripts": {
     "test": "tsx services/statementParser.test.ts && tsx services/analyticsServices.test.ts",
     "dev": "tsx index.ts",
+    "build": "tsc --outDir dist --noEmit false",
     "start": "tsx index.ts",
     "lint": "eslint ."
   },

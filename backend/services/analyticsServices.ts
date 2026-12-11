@@ -19,6 +19,116 @@ const getHttpErrorStatus = (err: unknown): number | undefined => {
   return typeof statusCode === 'number' && Number.isInteger(statusCode) ? statusCode : undefined;
 };
 
+const PREFERRED_GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+] as const;
+
+let geminiModelCandidatesCache: { models: string[]; expiresAt: number } | null = null;
+let geminiModelDiscoveryPromise: Promise<string[]> | null = null;
+const unavailableGeminiModels = new Set<string>();
+
+const normalizeGeminiModelName = (name: string): string =>
+  name.replace(/^models\//, '').replace(/^tunedModels\/[^/]+\//, '');
+
+const getGeminiVersionScore = (name: string): number => {
+  const match = /gemini-(\d+)(?:\.(\d+))?-flash/.exec(name);
+  if (!match) return 0;
+  return Number(match[1]) * 100 + Number(match[2] || 0);
+};
+
+export const selectGeminiModelCandidates = (availableModels: string[]): string[] => {
+  const configured = process.env.GEMINI_MODEL_CANDIDATES
+    ?.split(',')
+    .map((model) => normalizeGeminiModelName(model.trim()))
+    .filter(Boolean);
+  if (configured?.length) return configured;
+
+  const configuredModel = process.env.GEMINI_MODEL;
+  if (configuredModel) return [normalizeGeminiModelName(configuredModel)];
+
+  const available = new Set(availableModels.map(normalizeGeminiModelName));
+  const preferred = available.size
+    ? PREFERRED_GEMINI_MODELS.filter((model) => available.has(model))
+    : [...PREFERRED_GEMINI_MODELS];
+  const dynamic = [...available]
+    .filter((model) => /gemini-.*flash/.test(model))
+    .sort((a, b) => getGeminiVersionScore(b) - getGeminiVersionScore(a) || b.localeCompare(a));
+
+  const candidates = [...new Set([...preferred, ...dynamic])];
+  return candidates.length ? candidates : [...PREFERRED_GEMINI_MODELS];
+};
+
+const discoverGeminiModelCandidates = async (
+  ai: InstanceType<Awaited<ReturnType<typeof getGenAiModule>>['GoogleGenAI']>
+): Promise<string[]> => {
+  try {
+    const pager = await ai.models.list({ config: { pageSize: 100, queryBase: true } });
+    const availableModels: string[] = [];
+    for await (const model of pager) {
+      if (!model.name) continue;
+      if (
+        model.supportedActions &&
+        !model.supportedActions.some((action) => action.toLowerCase() === 'generatecontent')
+      ) {
+        continue;
+      }
+      availableModels.push(normalizeGeminiModelName(model.name));
+    }
+    const candidates = selectGeminiModelCandidates(availableModels);
+    if (candidates.length) return candidates;
+  } catch (err) {
+    console.warn(
+      'Unable to discover Gemini models; using configured or known fallback candidates.',
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return selectGeminiModelCandidates([]);
+};
+
+const getGeminiModelCandidates = async (
+  ai: InstanceType<Awaited<ReturnType<typeof getGenAiModule>>['GoogleGenAI']>
+): Promise<string[]> => {
+  if (
+    geminiModelCandidatesCache &&
+    geminiModelCandidatesCache.expiresAt > Date.now()
+  ) {
+    return geminiModelCandidatesCache.models.filter((model) => !unavailableGeminiModels.has(model));
+  }
+
+  if (!geminiModelDiscoveryPromise) {
+    geminiModelDiscoveryPromise = discoverGeminiModelCandidates(ai).finally(() => {
+      geminiModelDiscoveryPromise = null;
+    });
+  }
+
+  const models = await geminiModelDiscoveryPromise;
+  geminiModelCandidatesCache = { models, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+  return models.filter((model) => !unavailableGeminiModels.has(model));
+};
+
+export const prewarmGeminiModel = async (): Promise<string | null> => {
+  if (!process.env.GEMINI_API_KEY) return null;
+
+  try {
+    const { GoogleGenAI } = await getGenAiModule();
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const candidates = await getGeminiModelCandidates(ai);
+    const model = candidates[0] ?? null;
+    if (model) console.info(`Gemini model selected: ${model}`);
+    return model;
+  } catch (err) {
+    console.warn(
+      'Gemini model prewarming failed; model selection will retry when analytics is requested.',
+      err instanceof Error ? err.message : err
+    );
+    return null;
+  }
+};
+
 const formatUtcDate = (d: Date): string => d.toISOString().split('T')[0];
 
 const parseUtcDate = (value: string): Date | null => {
@@ -897,12 +1007,27 @@ ${JSON.stringify(
     },
   };
 
-  const generate = (model: string) => ai.models.generateContent({ model, contents: prompt, config });
-  const response = await generate('gemini-3.8-flash').catch((err: unknown) => {
-    if (getHttpErrorStatus(err) !== 503) throw err;
-    console.warn('Gemini 3.8 Flash is unavailable; retrying with Gemini 3.6 Flash.');
-    return generate('gemini-3.6-flash');
-  });
+  const modelCandidates = await getGeminiModelCandidates(ai);
+  let response:
+    | Awaited<ReturnType<typeof ai.models.generateContent>>
+    | undefined;
+  let lastError: unknown;
+
+  for (const model of modelCandidates) {
+    try {
+      response = await ai.models.generateContent({ model, contents: prompt, config });
+      console.info(`Gemini report generated with model: ${model}`);
+      break;
+    } catch (err) {
+      lastError = err;
+      const status = getHttpErrorStatus(err);
+      if (![404, 429, 503].includes(status ?? 0)) throw err;
+      unavailableGeminiModels.add(model);
+      console.warn(`Gemini model ${model} is unavailable (${status ?? 'unknown'}); trying another model.`);
+    }
+  }
+
+  if (!response) throw lastError ?? new Error('No available Gemini model could generate the report.');
 
   const reportData = JSON.parse(response.text || '{}') as AiReportData;
 
