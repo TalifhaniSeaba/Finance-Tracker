@@ -15,7 +15,7 @@ COPY . .
 ARG NEXT_PUBLIC_API_URL=http://localhost:5000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+RUN pnpm exec next build --webpack
 
 FROM node:22-alpine AS runner
 ENV NODE_ENV=production
