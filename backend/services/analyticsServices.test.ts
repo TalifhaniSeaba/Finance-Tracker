@@ -17,8 +17,17 @@ function createQueryChain(result: { data: unknown; error: null | { message: stri
 async function runTests() {
   process.env.SUPABASE_URL ??= 'http://127.0.0.1:54321';
   process.env.SUPABASE_SECRET_KEY ??= 'analytics-test-service-key';
-  const { getAnalyticsPayload } = await import('./analyticsServices.js');
+  const { getAnalyticsPayload, selectGeminiModelCandidates } = await import('./analyticsServices.js');
   const { supabase } = await import('../src/config/supabase.js');
+
+  assert.deepStrictEqual(
+    selectGeminiModelCandidates(['models/gemini-2.5-flash', 'models/gemini-3.8-flash']),
+    ['gemini-3.8-flash', 'gemini-2.5-flash']
+  );
+  assert.deepStrictEqual(
+    selectGeminiModelCandidates([]),
+    ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']
+  );
 
   const mockAccounts = [
     {

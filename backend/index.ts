@@ -5,7 +5,9 @@ import dotenv from "dotenv"
 import cors from "cors"
 import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
 import analyticsRoutes from "./Routes/analyticsRoutes"
+import { prewarmGeminiModel } from "./services/analyticsServices"
 dotenv.config();
+void prewarmGeminiModel();
 
 const app = express();
 app.disable("x-powered-by");
