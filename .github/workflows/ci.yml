@@ -6,147 +6,269 @@ on:
   pull_request:
     branches: [main, develop]
 
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+
+permissions:
+  contents: read
+
 jobs:
-
-
-  frontend-tests:
+  test-gate:
+    name: Require tests for changed features
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
+      - name: Check changed source files have tests
+        env:
+          BASE_REF: ${{ github.base_ref }}
+         
+          SKIP_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'no-tests-needed') }}
+        run: bash .github/scripts/require-tests.sh
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - run: corepack enable
+
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Enable pnpm
-        run: corepack enable
+      - run: pnpm install --frozen-lockfile
 
-      - name: Install Dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run Lint
+      - name: Lint
         run: pnpm lint
 
-      - name: Run Tests
-        id: frontend-tests
-        shell: bash
+      - name: Type-check
+        run: pnpm exec tsc --noEmit
+
+      - name: Fail if the project has no tests at all
         run: |
-          if find src -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \) -print -quit | grep -q .; then
-            pnpm test
-          else
-            echo "::notice::No frontend tests found; skipping the frontend test run."
+          if ! find src -type f \( -name '*.test.*' -o -name '*.spec.*' \) | grep -q .; then
+            echo "::error::No frontend tests found. Add tests instead of skipping them."
+            exit 1
           fi
 
-      - name: Acknowledge frontend test failure
-        if: always() && steps.frontend-tests.outcome == 'failure'
-        run: echo "::error::Frontend tests failed. Review the test output above."
+      - name: Unit/integration tests with coverage
+        run: pnpm test --coverage
 
-      - name: Build Frontend
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
+
+      - name: Build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:5000
+          NEXT_TELEMETRY_DISABLED: "1"
         run: pnpm build
 
-
-  backend-tests:
+  backend:
+    name: Backend
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - run: corepack enable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type-check
+        run: pnpm exec tsc --noEmit
+
+      - name: Fail if the project has no tests at all
+        run: |
+          if ! find . \( -path ./node_modules -o -path ./dist \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -print | grep -q .; then
+            echo "::error::No backend tests found. Add tests instead of skipping them."
+            exit 1
+          fi
+
+      - name: Unit/integration tests with coverage
+        env:
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ci-dummy-key
+          GEMINI_API_KEY: ci-dummy-key
+          BANKLINK_API_KEY: ci-dummy-key
+          BANKLINK_WEBHOOK_SECRET: ci-dummy-secret
+        run: pnpm test --coverage
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage
+          if-no-files-found: ignore
+
+      - name: Build
+        run: pnpm build
+
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - run: corepack enable
+
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Enable pnpm
-        run: corepack enable
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: pnpm audit --prod --audit-level=high
 
-      - name: Install Dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Audit backend dependencies
+        working-directory: backend
+        run: pnpm audit --prod --audit-level=high
 
-      - name: Run Lint
-        run: pnpm lint
-
-      - name: Type-check Backend
-        run: pnpm exec tsc --noEmit
-
-      - name: Run Tests
-        id: backend-tests
-        shell: bash
-        run: |
-          if find . -path './node_modules' -prune -o -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \) -print -quit | grep -q .; then
-            pnpm test
-          else
-            echo "::notice::No backend tests found; skipping the backend test run."
-          fi
-
-      - name: Acknowledge backend test failure
-        if: always() && steps.backend-tests.outcome == 'failure'
-        run: echo "::error::Backend tests failed. Review the test output above."
-
-
-
-  analytics-tests:
+  docker-smoke:
+    name: Docker build and smoke test
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - name: Create CI env file (dummy values)
+        run: |
+          cat > .env.ci <<'EOF'
+          SUPABASE_URL=https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY=ci-dummy-key
+          GEMINI_API_KEY=ci-dummy-key
+          BANKLINK_API_KEY=ci-dummy-key
+          BANKLINK_WEBHOOK_SECRET=ci-dummy-secret
+          EOF
+
+      - name: Build and start the stack, wait for healthchecks
+        run: docker compose --env-file .env.ci up -d --build --wait --wait-timeout 120
+
+      - name: Frontend responds
+        run: curl --fail --silent --show-error http://127.0.0.1:3000/ > /dev/null
+
+      - name: Backend is reachable (any HTTP response, e.g. 401, is fine)
+        run: curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:5000/api/analytics
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose --env-file .env.ci logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose --env-file .env.ci down -v
+
+  e2e:
+    name: E2E tests
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: corepack enable
+
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Run Tests
-        id: analytics-tests
-        shell: bash
+      - name: Create env file from a TEST Supabase project (never production)
+        env:
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          if [ ! -d analytics ] || ! find analytics -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
-            echo "::notice::No analytics tests found; skipping the analytics test run."
-            exit 0
-          fi
+          {
+            echo "SUPABASE_URL=${E2E_SUPABASE_URL}"
+            echo "SUPABASE_SERVICE_ROLE_KEY=${E2E_SUPABASE_SERVICE_ROLE_KEY}"
+            echo "GEMINI_API_KEY=ci-dummy-key"
+            echo "BANKLINK_API_KEY=ci-dummy-key"
+            echo "BANKLINK_WEBHOOK_SECRET=ci-dummy-secret"
+          } > .env.ci
 
-          if [ -f analytics/requirements.txt ]; then
-            python -m pip install --upgrade pip
-            python -m pip install -r analytics/requirements.txt
-          fi
+      - name: Start the stack
+        run: docker compose --env-file .env.ci up -d --build --wait --wait-timeout 120
 
-          python -m pytest analytics
+      - name: Install dependencies and browsers
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
 
-      - name: Acknowledge analytics test failure
-        if: always() && steps.analytics-tests.outcome == 'failure'
-        run: echo "::error::Analytics tests failed. Review the test output above."
+      - name: Run E2E tests
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+        run: pnpm test:e2e
 
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          if-no-files-found: ignore
 
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose --env-file .env.ci logs --no-color
 
-  docker-build:
+      - name: Tear down
+        if: always()
+        run: docker compose --env-file .env.ci down -v
+
+ 
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [test-gate, frontend, backend, security, docker-smoke, e2e]
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Build Docker Images
-        id: docker-build
-        shell: bash
+      - name: Fail if any required job failed or was cancelled
         run: |
-          if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
-            docker compose build
-          else
-            echo "::notice::No Docker Compose file found; skipping the image build."
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" || "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            echo "::error::One or more CI jobs failed or were cancelled."
+            exit 1
           fi
-
-      - name: Acknowledge Docker build failure
-        if: always() && steps.docker-build.outcome == 'failure'
-        run: echo "::error::Docker image build failed. Review the build output above."
+          echo "All required jobs passed (skipped jobs are expected on some events)."
