@@ -10,6 +10,8 @@ import http from "http";
             
 import { initSocket } from "./src/socket";
 
+import { emitToUser } from "./src/socket";
+import { authenticate, AuthRequest } from "./middleware/authenticate";
 
 dotenv.config();
 void prewarmGeminiModel();
@@ -25,6 +27,11 @@ app.use(cors({
     credentials: true
 }));
 
+
+app.post("/dev/socket-ping", authenticate, (req: AuthRequest, res) => {
+  emitToUser(req.user!.id, "test:ping", { at: new Date().toISOString() });
+  res.json({ ok: true });
+});
 
 
 app.post("/api/webhooks/banklink", express.raw({ type: "application/json" }), handleBanklinkWebhook);
