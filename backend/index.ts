@@ -6,6 +6,11 @@ import cors from "cors"
 import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
 import analyticsRoutes from "./Routes/analyticsRoutes"
 import { prewarmGeminiModel } from "./services/analyticsServices"
+import http from "http";
+            
+import { initSocket } from "./src/socket";
+
+
 dotenv.config();
 void prewarmGeminiModel();
 
@@ -59,6 +64,9 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
+const httpServer = http.createServer(app);
+initSocket(httpServer);
+
+httpServer.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
