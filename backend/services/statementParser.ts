@@ -16,7 +16,6 @@ export type StatementParseResult = {
   transactions: ParsedStatementTransaction[];
   openingBalance: number | null;
   closingBalance: number | null;
-  
   warnings: string[];
   stats: {
     rowsDetected: number;
@@ -24,7 +23,7 @@ export type StatementParseResult = {
     continuityChecked: number;
     continuityMatched: number;
   };
-    debug?: string[];
+  debug?: string[];
 };
 
 export type ParseOptions = { debug?: boolean };
@@ -70,7 +69,6 @@ export function bankMatches(text: string, bank: string): boolean {
   const compact = lower.replace(/\s+/g, "");
   return aliases.some((alias) => {
     if (aliasRegex(alias).test(lower)) return true;
-    // Some PDFs space out letters or drop spaces: "FirstNationalBank", "F i r s t".
     const compactAlias = alias.replace(/\s+/g, "");
     return compactAlias.length >= 6 && compact.includes(compactAlias);
   });
@@ -108,16 +106,11 @@ function verifyBank(text: string, expectedBank: string): void {
   );
 }
 
-
 type Profile = {
   key: string;
-  
   spaceThousands: boolean;
-  
   twoDigitYear: boolean;
-  
   maxTokens: number;
-  
   unsignedCredit: "always" | "ifSigned" | "never";
   fnbColumns: boolean;
   standardBank: boolean;
@@ -182,14 +175,12 @@ function toIso(year: number, month: number, day: number): string {
 type DateOptions = { twoDigitYear: boolean; dayMonthOnly?: boolean };
 
 function matchDateAt(input: string, options: DateOptions): DateMatch | null {
-  
   let match = input.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)/);
   if (match) {
     const parts = { year: Number(match[1]), month: Number(match[3]), day: Number(match[4]) };
     if (validParts(parts.year, parts.month, parts.day)) return { parts, length: match[0].length };
   }
 
-  
   const yearPattern = options.twoDigitYear ? "(\\d{4}|\\d{2})" : "(\\d{4})";
   match = input.match(new RegExp(`^(\\d{1,2})([/.-])(\\d{1,2})\\2${yearPattern}(?!\\d)`));
   if (match) {
@@ -197,7 +188,6 @@ function matchDateAt(input: string, options: DateOptions): DateMatch | null {
     if (validParts(parts.year, parts.month, parts.day)) return { parts, length: match[0].length };
   }
 
-  
   const namedYear = options.twoDigitYear ? "(?:[\\s-]+(\\d{4}|\\d{2}))?" : "(?:[\\s-]+(\\d{4}))?";
   match = input.match(new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+([A-Za-z]{3,9})\\.?${namedYear}(?![A-Za-z0-9])`));
   if (match) {
@@ -209,7 +199,6 @@ function matchDateAt(input: string, options: DateOptions): DateMatch | null {
     }
   }
 
-  
   if (options.dayMonthOnly) {
     match = input.match(/^(\d{1,2})[/.](\d{1,2})(?![\d/.])/);
     if (match) {
@@ -250,14 +239,12 @@ function extractStatementPeriod(text: string): StatementPeriod {
     if (start && end) return { start: start.parts, end: end.parts };
   }
 
-  
   const single = header.match(new RegExp(`(?:statement\\s+date|date\\s+printed|print\\s+date|tax\\s+invoice\\s+date)\\s*[:\\-]?\\s*(${DATE_SOURCE})`, "i"));
   if (single) {
     const end = matchDateAt(single[1], { twoDigitYear: false });
     if (end) return { start: null, end: end.parts };
   }
 
-  
   const all = [...header.matchAll(new RegExp(DATE_SOURCE, "gi"))]
     .map((entry) => matchDateAt(entry[0], { twoDigitYear: false }))
     .filter((entry): entry is DateMatch => entry != null && entry.parts.year != null);
@@ -303,7 +290,6 @@ function resolveYear(period: StatementPeriod, fallbackYear: number | null, month
 
 
 const MAX_FINANCIAL_AMOUNT = 100_000_000_000; 
-
 type MoneyToken = {
   value: number;
   negative: boolean;
@@ -449,6 +435,7 @@ function tidyCounterparty(value: string | undefined): string | null {
     .replace(/^\s*for\s+/i, "")
     .replace(/\bcard\s+(?:no\.?\s*)?\*?\d{3,}/gi, " ")
     .replace(/\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/gi, " ") // embedded purchase date
+    .replace(/(^|\s)\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?(?=\s|$)/g, " ") // embedded purchase date: 04/09
     .replace(/\b(?:ref|reference|inv|invoice)\b.*$/i, " ")
     .replace(/(?:\s+[A-Za-z]*\d[A-Za-z0-9]{5,})+\s*$/g, " ") // trailing references like VM1133191184302
     .replace(/\s+\d{6,}\s*$/g, " ")
@@ -460,23 +447,15 @@ function tidyCounterparty(value: string | undefined): string | null {
 }
 
 const counterpartyPatterns: RegExp[] = [
-  // Capitec card fees: "Card Purchase Limit Exceeded Fee: Payfast*ea Solutions"
   /\b(?:INSUFFICIENT\s+FUNDS|LIMIT\s+EXCEEDED)\s+FEE\s*:\s*(.+)/i,
-  // Card purchases: FNB "POS Purchase Chq Card PnP ..." / Standard Bank "DEBIT CARD PURCHASE FROM ..." / Capitec "Card Purchase: ..."
   /\b(?:POS|CARD|DEBIT\s+CARD|CHEQUE\s+CARD|CHQ\s+CARD|CREDIT\s+CARD|ONLINE|APPLE\s+PAY|GOOGLE\s+PAY)\s+PURCHASE(?:\s+WITH\s+CASHBACK)?(?:\s+(?:CHQ|DEBIT|CREDIT)\s+CARD)?(?:\s*[-:]\s*|\s+FROM\s+|\s+AT\s+|\s+)(.+)/i,
-  // ATM withdrawals
   /\bATM\s+(?:CASH\s+)?(?:WITHDRAWAL)?\s*[:\-]?\s*(.+)/i,
-  // Payments / transfers with a direction: "FNB App Payment To X", "IB PAYMENT FROM X", "PAYSHAP PAYMENT FROM X", "Banking App Payment Received X"
   /\b(?:PAYMENT|PMT|PYMT|TRANSFER|TRF|TRANSFERS?)\s+(?:RECEIVED\s*[:\-]?\s*|(?:TO|FROM|FOR)\s+)(.+)/i,
-  // Capitec: "Banking App Payment Luno", "Capitec Pay Payment: DSTV (530263950)"
+  /\b(?:EFT|IB|DIGITAL|ONLINE|ELECTRONIC|APP|IMMEDIATE)\s+(?:(?:PAYMENT|PMT|PYMT|TRANSFER|TRF)\s+)?(?:TO|FOR)\s+(.+)/i,
   /\b(?:BANKING\s+APP|CAPITEC\s+PAY|EFT)\s+(?:PAYMENT|PREPAID\s+PURCHASE|CASH\s+SENT)\s*[:\-]?\s*(.+)/i,
-  // FNB "FNB OB Pmt Skybound Capital", "Magtape Credit X", Absa "ACB CREDIT CAPITEC M MALOVHA", "DIGITAL PAYMENT CR ABSA BANK CJ"
   /\b(?:FNB\s+OB\s+PMT|MAGTAPE\s+CREDIT|ACB\s+CREDIT|DIGITAL\s+PAYMENT\s+(?:CR|DR)|CREDIT\s+TRANSFER|INTERNET\s+PAYMENT\s+(?:DEBIT|CREDIT)|SEND\s+MONEY)\s+(.+)/i,
-  // Debit orders
   /\b(?:TRACKED\s+DEBIT\s+ORDER|EFT\s+DEBIT\s+ORDER|DEBIT\s+ORDER|STOP\s+ORDER|MAGTAPE\s+DEBIT|ACB\s+DEBIT)(?:\s*[:\-]?\s*(?:TO|FOR))?\s+(.+)/i,
-  // Salary
   /\b(?:SALARY(?:\s*\/\s*WAGES)?|WAGES)\s+(?:DEPOSIT\s+)?(?:FROM\s+|BY\s+)?(.+)/i,
-  // Prepaid
   /\b(?:PRE-?PAID\s+(?:PAYMENT\s+TO|AIRTIME|ELECTRICITY|DATA)|AIRTIME\s+TOPUP|MOBILE\s+PURCHASE)\s+(.+)/i,
 ];
 
@@ -511,9 +490,9 @@ export function extractReference(description: string): string | null {
 
 function inferDirectionFromText(description: string): "debit" | "credit" | null {
   const text = description.toLowerCase();
-  if (/\b(fee|fees|charge|charges|commission|purchase|withdrawal|payment\s+to|transfer\s+to|debit|pos\b|atm\b|prepaid|airtime|debit\s+order|stop\s+order)\b/.test(text)) return "debit";
-  if (/\b(salary|wages|deposit|refund|reversal|received|payment\s+from|transfer\s+from|credit|interest|cashback|money\s+in|funds\s+received|incoming|correction)\b/.test(text)) return "credit";
-  return null;
+  const debit = /\b(fee|fees|charge|charges|commission|purchase|withdrawal|payment\s+to|pmt\s+to|transfer\s+to|debit|pos|atm|prepaid|airtime|debit\s+order|stop\s+order|eft\s+to|ib\s+payment)\b/.test(text);
+  const credit = /\b(salary|wages|deposit|refund|reversal|received|payment\s+from|transfer\s+from|credit|interest|cashback|money\s+in|funds\s+received|incoming|correction)\b/.test(text);
+  if (debit && credit) return null;   return debit ? "debit" : credit ? "credit" : null;
 }
 
 
@@ -551,7 +530,8 @@ function detectRowStart(line: string, profile: Profile): { parts: DateParts; res
   if (!match) return null;
 
   let rest = working.slice(match.length);
-  if (rest.length > 0 && !/^[\s#*:-]/.test(rest)) return null;
+  if (rest.length > 0 && !/^[\s#*:-]/.test(rest)) return null; // date glued to text, e.g. "12/03/2022Foo"
+
   if (match.parts.year != null && /^\s/.test(rest)) {
     const second = matchDateAt(rest.trimStart(), options);
     if (second && second.parts.year != null) rest = rest.trimStart().slice(second.length);
@@ -660,7 +640,7 @@ export function parseStatementText(text: string, expectedBank: string, options: 
       return;
     }
 
-    
+    // Standard Bank prints the transaction type ("IB PAYMENT TO") on its own line
     if (profile.standardBank && STANDARD_TYPE_RE.test(line) && findMoney(line, spaceThousands).length === 0) {
       if (current && !(current as OpenBlock).typeLine) (current as OpenBlock).typeLine = line;
       else pendingType = line;
@@ -716,13 +696,11 @@ export function parseStatementText(text: string, expectedBank: string, options: 
       continue;
     }
 
-    
     let amountToken: MoneyToken | null = null;
     let balanceToken: MoneyToken | null = null;
     let balanceValue: number | null = null;
 
     if (profile.fnbColumns) {
-      
       amountToken = tokens[0];
       const rest = tokens.slice(1);
       balanceToken = rest.find((token) => token.suffix) ?? null;
@@ -738,7 +716,8 @@ export function parseStatementText(text: string, expectedBank: string, options: 
       amountToken = tokens[0];
     } else {
       balanceToken = tokens[tokens.length - 1];
-      const candidates = tokens.slice(0, -1);
+      const nonZero = tokens.slice(0, -1).filter((token) => token.value > 0);
+      const candidates = nonZero.length > 0 ? nonZero : tokens.slice(0, -1);
       amountToken = candidates[candidates.length - 1];
       if (candidates.length > 1) {
         const balance = signedBalance(balanceToken);
@@ -785,12 +764,13 @@ export function parseStatementText(text: string, expectedBank: string, options: 
     if (marked) {
       if (continuityDirection && direction !== continuityDirection) contradictions += 1;
     } else {
-      direction = continuityDirection ?? defaultDirection ?? inferDirectionFromText(finalDescription) ?? "debit";
+      direction = profile.fnbColumns
+        ? (continuityDirection ?? "debit")
+        : (continuityDirection ?? inferDirectionFromText(finalDescription) ?? defaultDirection ?? "debit");
     }
     if (!direction) direction = "debit";
     if (!description && profile.fnbColumns) finalDescription = direction === "credit" ? "Bank charge reversal" : "Bank charge";
 
-    
     const year = item.date.year ?? resolveYear(period, fallbackYear, item.date.month, item.date.day);
     if (year == null || !validParts(year, item.date.month, item.date.day)) {
       missingYear += 1;
@@ -813,6 +793,7 @@ export function parseStatementText(text: string, expectedBank: string, options: 
     else if (previousBalance != null) previousBalance = round2(previousBalance + (direction === "credit" ? amountToken.value : -amountToken.value));
   }
 
+  
   if (missingYear > 0) warnings.push(`${missingYear} row(s) were skipped because the statement year could not be determined.`);
   if (pendingRows > 0) warnings.push(`${pendingRows} pending card authorisation(s) were ignored; they have not posted yet.`);
   if (contradictions > 0) warnings.push(`${contradictions} row(s) have a debit/credit marker that disagrees with the running balance. Please review them.`);
@@ -848,7 +829,6 @@ function scoreResult(result: StatementParseResult): number {
 export async function parsePdfStatementDetailed(content: Buffer, expectedBank: string, options: ParseOptions = {}): Promise<StatementParseResult> {
   const parser = new PDFParse({ data: content });
   try {
-  
     const texts: string[] = [];
     const attempts: Array<() => Promise<string>> = [
       async () => (await parser.getText({ lineEnforce: true, cellSeparator: "\t", cellThreshold: 7, pageJoiner: "\n" })).text,
@@ -882,8 +862,8 @@ export async function parsePdfStatementDetailed(content: Buffer, expectedBank: s
         best = result;
         bestScore = score;
       }
-      if (score >= 1000) break; 
-     }
+      if (score >= 1000) break; // reconciles with the statement totals; no need to try other extraction modes
+    }
 
     if (firstText === null) throw new Error("This PDF contains no selectable text. It may be scanned and require OCR.");
     if (!best || best.transactions.length === 0) {
@@ -984,7 +964,8 @@ export function parseCsvStatement(content: string): ParsedStatementTransaction[]
   const delimiter = firstLine.includes(";") ? ";" : firstLine.includes("\t") ? "\t" : ",";
   const rows = parseCsvRows(cleaned, delimiter);
   if (rows.length < 2) throw new Error("The CSV statement must contain a header and at least one transaction.");
- let headerRowIndex = 0;
+
+  let headerRowIndex = 0;
   for (let i = 0; i < Math.min(15, rows.length); i += 1) {
     const candidate = rows[i].map(headerKey);
     const hasDate = candidate.some((header) => DATE_HEADERS.includes(header));
