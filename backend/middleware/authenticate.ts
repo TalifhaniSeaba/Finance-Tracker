@@ -7,6 +7,12 @@ export interface AuthRequest extends Request {
   user?: User;
 }
 
+export const verifyToken = async (token: string): Promise<User | null> => {
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return null;
+  return data.user;
+};
+
 export const authenticate = async (
   req: AuthRequest,
   res: Response,
