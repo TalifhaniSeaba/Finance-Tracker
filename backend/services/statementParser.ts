@@ -449,12 +449,12 @@ function tidyCounterparty(value: string | undefined): string | null {
 const counterpartyPatterns: RegExp[] = [
   /\b(?:INSUFFICIENT\s+FUNDS|LIMIT\s+EXCEEDED)\s+FEE\s*:\s*(.+)/i,
   /\b(?:POS|CARD|DEBIT\s+CARD|CHEQUE\s+CARD|CHQ\s+CARD|CREDIT\s+CARD|ONLINE|APPLE\s+PAY|GOOGLE\s+PAY)\s+PURCHASE(?:\s+WITH\s+CASHBACK)?(?:\s+(?:CHQ|DEBIT|CREDIT)\s+CARD)?(?:\s*[-:]\s*|\s+FROM\s+|\s+AT\s+|\s+)(.+)/i,
-  /\bATM\s+(?:CASH\s+)?(?:WITHDRAWAL)?\s*[:\-]?\s*(.+)/i,
-  /\b(?:PAYMENT|PMT|PYMT|TRANSFER|TRF|TRANSFERS?)\s+(?:RECEIVED\s*[:\-]?\s*|(?:TO|FROM|FOR)\s+)(.+)/i,
+  /\bATM\s+(?:CASH\s+)?(?:WITHDRAWAL)?\s*[:-]?\s*(.+)/i,
+  /\b(?:PAYMENT|PMT|PYMT|TRANSFER|TRF|TRANSFERS?)\s+(?:RECEIVED\s*[:-]?\s*|(?:TO|FROM|FOR)\s+)(.+)/i,
   /\b(?:EFT|IB|DIGITAL|ONLINE|ELECTRONIC|APP|IMMEDIATE)\s+(?:(?:PAYMENT|PMT|PYMT|TRANSFER|TRF)\s+)?(?:TO|FOR)\s+(.+)/i,
-  /\b(?:BANKING\s+APP|CAPITEC\s+PAY|EFT)\s+(?:PAYMENT|PREPAID\s+PURCHASE|CASH\s+SENT)\s*[:\-]?\s*(.+)/i,
+  /\b(?:BANKING\s+APP|CAPITEC\s+PAY|EFT)\s+(?:PAYMENT|PREPAID\s+PURCHASE|CASH\s+SENT)\s*[:-]?\s*(.+)/i,
   /\b(?:FNB\s+OB\s+PMT|MAGTAPE\s+CREDIT|ACB\s+CREDIT|DIGITAL\s+PAYMENT\s+(?:CR|DR)|CREDIT\s+TRANSFER|INTERNET\s+PAYMENT\s+(?:DEBIT|CREDIT)|SEND\s+MONEY)\s+(.+)/i,
-  /\b(?:TRACKED\s+DEBIT\s+ORDER|EFT\s+DEBIT\s+ORDER|DEBIT\s+ORDER|STOP\s+ORDER|MAGTAPE\s+DEBIT|ACB\s+DEBIT)(?:\s*[:\-]?\s*(?:TO|FOR))?\s+(.+)/i,
+  /\b(?:TRACKED\s+DEBIT\s+ORDER|EFT\s+DEBIT\s+ORDER|DEBIT\s+ORDER|STOP\s+ORDER|MAGTAPE\s+DEBIT|ACB\s+DEBIT)(?:\s*[:-]?\s*(?:TO|FOR))?\s+(.+)/i,
   /\b(?:SALARY(?:\s*\/\s*WAGES)?|WAGES)\s+(?:DEPOSIT\s+)?(?:FROM\s+|BY\s+)?(.+)/i,
   /\b(?:PRE-?PAID\s+(?:PAYMENT\s+TO|AIRTIME|ELECTRICITY|DATA)|AIRTIME\s+TOPUP|MOBILE\s+PURCHASE)\s+(.+)/i,
 ];
