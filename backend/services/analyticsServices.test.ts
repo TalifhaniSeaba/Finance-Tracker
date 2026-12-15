@@ -16,7 +16,7 @@ function createQueryChain(result: { data: unknown; error: null | { message: stri
 
 async function runTests() {
   process.env.SUPABASE_URL ??= 'http://127.0.0.1:54321';
-  process.env.SUPABASE_SECRET_KEY ??= 'analytics-test-service-key';
+  process.env.SUPABASE_ANON_KEY ??= 'analytics-test-service-key';
   const { getAnalyticsPayload, selectGeminiModelCandidates } = await import('./analyticsServices.js');
   const { supabase } = await import('../src/config/supabase.js');
 
