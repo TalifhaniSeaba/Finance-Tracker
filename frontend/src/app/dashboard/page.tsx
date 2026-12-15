@@ -4,11 +4,54 @@ import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useState } from 
 import Link from "next/link";
 import DashboardNavbar from "../components/DashboardNavbar";
 import { Account, AccountSource, AccountTransaction, createAccount, deleteAccount, listAccountTransactions, listAccounts, startBanklinkConnection, updateAccount, uploadStatement } from "../services/accountServices";
+import {
+  accountBalanceKnown,
+  accountStatusLabel,
+  axisScale,
+  bankCardTheme,
+  buildActivityBuckets,
+  CategoryTotal,
+  displayDate,
+  formatAxisValue,
+  formatCurrency,
+  getCategoryTheme,
+  groupExpensesByCategory,
+  isInDateRange,
+  latestDate,
+  needsReview,
+  recentTransactions,
+  summarise,
+  Summary,
+  transactionKind,
+  transactionLabel,
+} from "../utils/dashboardUtils";
 
 type IconName = "chart" | "wallet" | "target" | "file" | "bell" | "search" | "plus" | "chevron-down" | "more" | "arrow-down-left" | "arrow-up-right-small" | "close" | "upload" | "link" | "check" | "trash" | "warning";
 
-type SuccessInfo = { accountName: string; bank: string; transactionCount: number; statementName: string } | null;
+type SuccessInfo = { accountName: string; bank: string; transactionCount: number; parsedCount: number | null; skippedCount: number; periodStart: string | null; periodEnd: string | null; statementName: string } | null;
+type Notice = { kind: "success" | "error" | "info"; text: string } | null;
+type TransactionState = { accountId: string | null; items: AccountTransaction[]; failed: boolean };
+
 const SELECTED_ACCOUNT_STORAGE_KEY = "finats:selected-account-id";
+const POLL_INTERVAL_MS = 5000;
+const RECENT_TRANSACTION_LIMIT = 8;
+
+function readStoredAccountId(): string | null {
+  try {
+    return localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
+  } catch {
+    return null; // storage can be blocked (private mode, strict cookie settings)
+  }
+}
+
+function writeStoredAccountId(accountId: string | undefined) {
+  try {
+    if (accountId) localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
+    else localStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
+  } catch {
+    /* the selection simply isn't remembered */
+  }
+}
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -34,91 +77,14 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return <svg {...common}>{paths[name]}</svg>;
 }
 
-const formatCurrency = (value: number, currency = "ZAR") =>
-  new Intl.NumberFormat("en-ZA", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 const today = () => new Intl.DateTimeFormat("en-CA").format(new Date());
-const displayDate = (value: string) => {
-  if (!value) return "—";
-  const date = new Date(value.includes("T") ? value : `${value}T12:00:00`);
-  return isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium" }).format(date);
-};
 const banks = ["FNB", "Absa", "Capitec", "Nedbank", "Standard Bank", "Discovery"];
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const CATEGORY_THEMES: Record<string, { color: string; pillClass: string }> = {
-  Food: { color: "#f97316", pillClass: "category-pill--food" },
-  Housing: { color: "#3b82f6", pillClass: "category-pill--housing" },
-  Transport: { color: "#8b5cf6", pillClass: "category-pill--transport" },
-  Subscriptions: { color: "#ec4899", pillClass: "category-pill--subscriptions" },
-  Healthcare: { color: "#ef4444", pillClass: "category-pill--healthcare" },
-  Shopping: { color: "#14b8a6", pillClass: "category-pill--shopping" },
-  Fees: { color: "#64748b", pillClass: "category-pill--fees" },
-  Transfer: { color: "#06b6d4", pillClass: "category-pill--transfer" },
-  Income: { color: "#10b981", pillClass: "category-pill--income" },
-  Other: { color: "#94a3b8", pillClass: "category-pill--other" },
-};
-
-function getCategoryTheme(category: string) {
-  return CATEGORY_THEMES[category] ?? { color: "#6366f1", pillClass: "category-pill--other" };
-}
-
-function bankCardTheme(bank: string) {
-  const clean = (bank || "").toLowerCase();
-  if (clean.includes("fnb") || clean.includes("first national")) return "account-card--fnb";
-  if (clean.includes("standard")) return "account-card--standard-bank";
-  if (clean.includes("absa")) return "account-card--absa";
-  if (clean.includes("capitec")) return "account-card--capitec";
-  if (clean.includes("nedbank")) return "account-card--nedbank";
-  if (clean.includes("discovery")) return "account-card--discovery";
-  return "account-card--default";
-}
-
-function accountStatusLabel(account: Account) {
-  if (account.balanceSource === "statement" && account.balanceAsOf) return `Statement verified (${displayDate(account.balanceAsOf)})`;
-  if (account.status === "connected") return "Connected";
-  return account.status === "awaiting_banklink" ? "Awaiting secure sync" : "Statement ready";
-}
-
-function isInDateRange(dateValue: string, range: string, anchorDateStr?: string) {
-  if (range === "all") return true;
-  const date = new Date(`${dateValue}T12:00:00`);
-  if (isNaN(date.getTime())) return true;
-
-  const todayDate = new Date();
-  todayDate.setHours(0, 0, 0, 0);
-
-  let anchor = todayDate;
-  if (anchorDateStr) {
-    const anchorCandidate = new Date(`${anchorDateStr}T12:00:00`);
-    if (!isNaN(anchorCandidate.getTime()) && anchorCandidate.getTime() < todayDate.getTime()) {
-      anchor = anchorCandidate;
-    }
-  }
-
-  const start = new Date(anchor);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(anchor);
-  end.setHours(23, 59, 59, 999);
-
-  if (range === "past-7") {
-    start.setDate(start.getDate() - 6);
-    return date >= start && date <= end;
-  }
-  if (range === "past-30") {
-    start.setDate(start.getDate() - 29);
-    return date >= start && date <= end;
-  }
-  if (range === "this-month") {
-    start.setDate(1);
-    end.setMonth(end.getMonth() + 1, 0);
-    return date >= start && date <= end;
-  }
-  return true;
-}
+const plural = (count: number, singular: string, pluralForm = `${singular}s`) => `${count} ${count === 1 ? singular : pluralForm}`;
 
 export default function DashboardPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [transactions, setTransactions] = useState<AccountTransaction[]>([]);
+  const [transactionState, setTransactionState] = useState<TransactionState>({ accountId: null, items: [], failed: false });
   const [selectedAccountId, setSelectedAccountId] = useState<string>();
   const [showConnect, setShowConnect] = useState(false);
   const [bank, setBank] = useState("FNB");
@@ -127,13 +93,22 @@ export default function DashboardPage() {
   const [accountNumber, setAccountNumber] = useState("");
   const [statementFile, setStatementFile] = useState<File | null>(null);
   const [dateRange, setDateRange] = useState("all");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
   const [savingAccount, setSavingAccount] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
   const [successInfo, setSuccessInfo] = useState<SuccessInfo>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
+
+  // Transactions belong to the account they were loaded for, so switching accounts can never show the
+  // previous account's rows while the new ones load.
+  const transactions = transactionState.accountId === selectedAccountId ? transactionState.items : [];
+  const transactionsLoading = Boolean(selectedAccountId) && transactionState.accountId !== selectedAccountId;
+  const transactionsFailed = transactionState.accountId === selectedAccountId && transactionState.failed;
+
+  const showNotice = (text: string, kind: "success" | "error" | "info" = "success") => setNotice({ kind, text });
+  const storeTransactions = (accountId: string, items: AccountTransaction[]) => setTransactionState({ accountId, items, failed: false });
 
   useEffect(() => {
     let active = true;
@@ -142,22 +117,18 @@ export default function DashboardPage() {
     listAccounts()
       .then(({ accounts: savedAccounts }) => {
         if (!active) return;
-        if (banklinkStatus) {
-          setNotice(banklinkStatus === "success" ? "Banklink consent completed. Waiting for the signed sync webhook." : `Banklink connection ${banklinkStatus}.`);
-        }
+        if (banklinkStatus === "success") showNotice("Banklink consent completed. Waiting for the signed sync webhook.", "info");
+        else if (banklinkStatus) showNotice(`Banklink connection ${banklinkStatus}.`, "error");
         setAccounts(savedAccounts);
-        const savedSelection = localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
-        const nextSelection = savedAccounts.some((account) => account.id === savedSelection)
-          ? savedSelection
-          : savedAccounts[0]?.id;
-
+        const savedSelection = readStoredAccountId();
+        const nextSelection = savedAccounts.some((account) => account.id === savedSelection) ? savedSelection ?? undefined : savedAccounts[0]?.id;
         if (nextSelection) {
           setSelectedAccountId(nextSelection);
-          localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, nextSelection);
+          writeStoredAccountId(nextSelection);
         }
       })
       .catch((error: unknown) => {
-        if (active) setNotice(error instanceof Error ? error.message : "Unable to load your accounts.");
+        if (active) showNotice(error instanceof Error ? error.message : "Unable to load your accounts.", "error");
       });
 
     return () => { active = false; };
@@ -165,14 +136,24 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!selectedAccountId) return;
+    let active = true;
 
     listAccountTransactions(selectedAccountId)
-      .then(({ transactions: savedTransactions }) => setTransactions(savedTransactions))
-      .catch(() => setTransactions([]));
+      .then(({ transactions: savedTransactions }) => {
+        if (active) setTransactionState({ accountId: selectedAccountId, items: savedTransactions, failed: false });
+      })
+      .catch(() => {
+        if (active) setTransactionState({ accountId: selectedAccountId, items: [], failed: true });
+      });
+
+    return () => { active = false; };
   }, [selectedAccountId]);
 
+  // Only a Banklink account that is still waiting for its first sync needs polling. The old code polled every
+  // 5 seconds forever for every account that was not "connected", including finished statement imports.
+  const awaitingSync = selectedAccount?.status === "awaiting_banklink";
   useEffect(() => {
-    if (!selectedAccountId || selectedAccount?.status === "connected") return;
+    if (!selectedAccountId || !awaitingSync) return;
     let active = true;
     const refresh = async () => {
       const [{ accounts: nextAccounts }, { transactions: nextTransactions }] = await Promise.all([
@@ -181,32 +162,26 @@ export default function DashboardPage() {
       ]);
       if (!active) return;
       setAccounts(nextAccounts);
-      setTransactions(nextTransactions);
+      setTransactionState({ accountId: selectedAccountId, items: nextTransactions, failed: false });
     };
-    const timer = window.setInterval(() => { void refresh().catch(() => undefined); }, 5000);
+    const timer = window.setInterval(() => { void refresh().catch(() => undefined); }, POLL_INTERVAL_MS);
     return () => { active = false; window.clearInterval(timer); };
-  }, [selectedAccountId, selectedAccount?.status]);
+  }, [selectedAccountId, awaitingSync]);
 
-  const latestTransactionDate = useMemo(() => {
-    return transactions.reduce((latest, t) => t.date > latest ? t.date : latest, "");
-  }, [transactions]);
+  const accountTransactions = useMemo(
+    () => transactions.filter((transaction) => transaction.accountId === selectedAccountId),
+    [transactions, selectedAccountId],
+  );
+  const latestTransactionDate = useMemo(() => latestDate(accountTransactions), [accountTransactions]);
+  const selectedTransactions = useMemo(
+    () => accountTransactions.filter((transaction) => isInDateRange(transaction.date, dateRange, latestTransactionDate)),
+    [accountTransactions, dateRange, latestTransactionDate],
+  );
 
-  const selectedTransactions = useMemo(() => {
-    return transactions.filter(
-      (transaction) => transaction.accountId === selectedAccountId && isInDateRange(transaction.date, dateRange, latestTransactionDate)
-    );
-  }, [selectedAccountId, dateRange, transactions, latestTransactionDate]);
-
-  const income = selectedTransactions.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
-  const expenses = selectedTransactions.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0);
-
-  const categories = useMemo(() => {
-    const grouped = new Map<string, number>();
-    selectedTransactions.filter((item) => item.type === "expense").forEach((item) => {
-      grouped.set(item.category, (grouped.get(item.category) ?? 0) + item.amount);
-    });
-    return [...grouped.entries()].sort(([, first], [, second]) => second - first);
-  }, [selectedTransactions]);
+  const summary = useMemo(() => summarise(selectedTransactions), [selectedTransactions]);
+  const categories = useMemo(() => groupExpensesByCategory(selectedTransactions), [selectedTransactions]);
+  const recent = useMemo(() => recentTransactions(selectedTransactions, RECENT_TRANSACTION_LIMIT), [selectedTransactions]);
+  const hasTransactions = selectedTransactions.length > 0;
 
   function chooseBank(event: ChangeEvent<HTMLSelectElement>) {
     const nextBank = event.target.value;
@@ -232,16 +207,18 @@ export default function DashboardPage() {
     return Object.keys(errors).length === 0;
   }
 
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
   function handleNameChange(value: string) {
     setAccountName(value);
-    if (value.trim()) {
-      setFieldErrors((prev) => {
-        if (!prev.accountName) return prev;
-        const next = { ...prev };
-        delete next.accountName;
-        return next;
-      });
-    }
+    if (value.trim()) clearFieldError("accountName");
   }
 
   function handleNumberChange(value: string) {
@@ -249,35 +226,24 @@ export default function DashboardPage() {
     const digitsOnly = value.replace(/\D/g, "").slice(0, 4);
     setAccountNumber(digitsOnly);
     if (hasInvalidChars) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        accountNumber: "Numbers only — letters are not allowed",
-      }));
+      setFieldErrors((prev) => ({ ...prev, accountNumber: "Numbers only — letters are not allowed" }));
       return;
     }
-    setFieldErrors((prev) => {
-      if (!prev.accountNumber) return prev;
-      const next = { ...prev };
-      delete next.accountNumber;
-      return next;
-    });
+    clearFieldError("accountNumber");
   }
 
   function handleFileChange(file: File | null) {
     setStatementFile(file);
-    if (file) {
-      setFieldErrors((prev) => {
-        if (!prev.statementFile) return prev;
-        const next = { ...prev };
-        delete next.statementFile;
-        return next;
-      });
-    }
+    if (file) clearFieldError("statementFile");
   }
 
   async function connectAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validateForm()) return;
+
+    // If anything fails after the account row is created, it is removed again. Otherwise every failed upload
+    // leaves an empty account behind in the database that the dashboard never shows.
+    let createdAccountId: string | null = null;
 
     try {
       setSavingAccount(true);
@@ -290,49 +256,59 @@ export default function DashboardPage() {
           const result = await uploadStatement(editingAccount.id, statementFile);
           finalAccount = result.account;
           const skipped = result.import.overlapCount;
-          updateNotice = `${result.import.transactionCount} new transaction${result.import.transactionCount === 1 ? "" : "s"} imported from ${statementFile.name}.${skipped > 0 ? ` ${skipped} overlapping transaction${skipped === 1 ? " was" : "s were"} skipped.` : ""}`;
+          updateNotice = `${plural(result.import.transactionCount, "new transaction")} imported from ${statementFile.name}.${skipped > 0 ? ` ${skipped} overlapping transaction${skipped === 1 ? " was" : "s were"} skipped.` : ""}`;
           const { transactions: importedTransactions } = await listAccountTransactions(editingAccount.id);
-          setTransactions(importedTransactions);
+          storeTransactions(editingAccount.id, importedTransactions);
         }
         setAccounts((current) => current.map((account) => account.id === finalAccount.id ? finalAccount : account));
         setEditingAccount(null);
         setShowConnect(false);
         setStatementFile(null);
-        setNotice(updateNotice);
+        showNotice(updateNotice);
         return;
       }
 
       const { account: createdAccount } = await createAccount({ name: accountName, bank, last4: accountNumber, source: method, statementName: statementFile?.name });
+      createdAccountId = createdAccount.id;
+
       if (method === "statement") {
         if (!statementFile) throw new Error("Choose a CSV or PDF statement before submitting.");
         const { account: importedAccount, import: statementImport } = await uploadStatement(createdAccount.id, statementFile);
         const { transactions: importedTransactions } = await listAccountTransactions(createdAccount.id);
+        createdAccountId = null; // import succeeded: keep the account
         setAccounts((current) => [...current, importedAccount]);
-        setTransactions(importedTransactions);
+        storeTransactions(importedAccount.id, importedTransactions);
         setSelectedAccountId(importedAccount.id);
-        localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, importedAccount.id);
+        writeStoredAccountId(importedAccount.id);
         setAccountName(""); setAccountNumber(""); setStatementFile(null); setShowConnect(false);
         setSuccessInfo({
           accountName: importedAccount.name,
           bank: importedAccount.bank,
           transactionCount: statementImport.transactionCount,
+          parsedCount: statementImport.parsedCount ?? null,
+          skippedCount: statementImport.overlapCount ?? 0,
+          periodStart: statementImport.periodStart ?? null,
+          periodEnd: statementImport.periodEnd ?? null,
           statementName: statementFile.name,
         });
         return;
       }
+
       const connection = method === "banklink" ? await startBanklinkConnection(createdAccount.id) : null;
+      createdAccountId = null; // connection started: keep the account
       const account = connection?.account ?? createdAccount;
       setAccounts((current) => [...current, account]);
       setSelectedAccountId(account.id);
-      localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, account.id);
+      writeStoredAccountId(account.id);
       setAccountName(""); setAccountNumber(""); setStatementFile(null); setShowConnect(false);
       if (connection) {
         window.location.assign(connection.authorizationUrl);
         return;
       }
-      setNotice(`Statement ${statementFile ? `“${statementFile.name}” ` : ""}is ready for processing.`);
+      showNotice(`Statement ${statementFile ? `“${statementFile.name}” ` : ""}is ready for processing.`);
     } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : "Unable to create the account.");
+      if (createdAccountId) await deleteAccount(createdAccountId).catch(() => undefined);
+      showNotice(error instanceof Error ? error.message : "Unable to create the account.", "error");
     } finally {
       setSavingAccount(false);
     }
@@ -340,7 +316,7 @@ export default function DashboardPage() {
 
   function selectAccount(accountId: string) {
     setSelectedAccountId(accountId);
-    localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
+    writeStoredAccountId(accountId);
   }
 
   function editAccountDetails(account: Account) {
@@ -353,10 +329,6 @@ export default function DashboardPage() {
     setShowConnect(true);
   }
 
-  function removeAccount(account: Account) {
-    setDeletingAccount(account);
-  }
-
   async function confirmDeleteAccount() {
     if (!deletingAccount) return;
     try {
@@ -366,13 +338,12 @@ export default function DashboardPage() {
       if (selectedAccountId === deletingAccount.id) {
         const next = remaining[0]?.id;
         setSelectedAccountId(next);
-        if (next) localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, next);
-        else localStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
+        writeStoredAccountId(next);
       }
       setDeletingAccount(null);
-      setNotice("Account deleted.");
+      showNotice("Account deleted.");
     } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : "Unable to delete the account.");
+      showNotice(error instanceof Error ? error.message : "Unable to delete the account.", "error");
       setDeletingAccount(null);
     }
   }
@@ -382,6 +353,11 @@ export default function DashboardPage() {
     setFieldErrors({});
     setShowConnect(true);
   }
+
+  const currency = selectedAccount?.currency || "ZAR";
+  const money = (value: number) => formatCurrency(value, currency);
+  const balanceKnown = selectedAccount ? accountBalanceKnown(selectedAccount) : false;
+  const overdrawn = balanceKnown && (selectedAccount?.balance ?? 0) < 0;
 
   return (
     <div className="dashboard-shell">
@@ -405,12 +381,13 @@ export default function DashboardPage() {
               <p className="dashboard-kicker">Selected account overview</p>
               <h2>{selectedAccount ? selectedAccount.name : "Connect your first account."}</h2>
             </div>
-            <label className="period-picker" aria-label="Date filter">
+            <label className="period-picker">
               <span>Period</span>
-              <select value={dateRange} onChange={(event) => setDateRange(event.target.value)}>
+              <select aria-label="Period" value={dateRange} onChange={(event) => setDateRange(event.target.value)}>
                 <option value="all">All statement dates</option>
                 <option value="past-7">Past 7 days</option>
                 <option value="past-30">Past 30 days</option>
+                <option value="past-90">Past 90 days</option>
                 <option value="this-month">This month</option>
               </select>
               <Icon name="chevron-down" size={15} />
@@ -418,10 +395,14 @@ export default function DashboardPage() {
           </section>
 
           {notice && (
-            <div className="integration-notice" role="status">
-              <Icon name="check" size={16} />
-              <span>{notice}</span>
-              <button type="button" aria-label="Dismiss notice" onClick={() => setNotice("")}>
+            <div
+              className={`integration-notice${notice.kind === "error" ? " integration-notice--error" : ""}`}
+              role={notice.kind === "error" ? "alert" : "status"}
+              style={notice.kind === "error" ? { borderColor: "#ef4444", color: "#b91c1c" } : undefined}
+            >
+              <Icon name={notice.kind === "error" ? "warning" : "check"} size={16} />
+              <span>{notice.text}</span>
+              <button type="button" aria-label="Dismiss notice" onClick={() => setNotice(null)}>
                 <Icon name="close" size={15} />
               </button>
             </div>
@@ -472,17 +453,39 @@ export default function DashboardPage() {
 
           {selectedAccount && (
             <>
-              {/* Metrics Row */}
               <section className="dashboard-metrics" aria-label="Financial summary">
-                <MetricCard title="Selected balance" value={selectedAccount.balance ? formatCurrency(selectedAccount.balance) : "—"} icon="wallet" primary />
-                <MetricCard title="Income" value={income ? formatCurrency(income) : "—"} icon="arrow-down-left" />
-                <MetricCard title="Expenses" value={expenses ? formatCurrency(expenses) : "—"} icon="arrow-up-right-small" />
-                <MetricCard title="Net savings" value={selectedTransactions.length ? formatCurrency(income - expenses) : "—"} icon="target" />
+                <MetricCard
+                  title="Selected balance"
+                  value={balanceKnown ? money(selectedAccount.balance) : "—"}
+                  hint={overdrawn ? "Overdrawn" : balanceKnown ? "Closing balance" : "Awaiting imported data"}
+                  icon="wallet"
+                  primary
+                />
+                <MetricCard
+                  title="Income"
+                  value={hasTransactions ? money(summary.income) : "—"}
+                  hint={hasTransactions ? plural(summary.incomeCount, "credit") : "Awaiting imported data"}
+                  icon="arrow-down-left"
+                />
+                <MetricCard
+                  title="Expenses"
+                  value={hasTransactions ? money(summary.expenses) : "—"}
+                  hint={hasTransactions ? plural(summary.expenseCount, "debit") : "Awaiting imported data"}
+                  icon="arrow-up-right-small"
+                />
+                <MetricCard
+                  title="Net savings"
+                  value={hasTransactions ? money(summary.net) : "—"}
+                  hint={hasTransactions ? (summary.net < 0 ? "Spending exceeds income" : "Income minus expenses") : "Awaiting imported data"}
+                  icon="target"
+                />
               </section>
 
-              {/* Main Visuals Grid: Graph and Classification */}
+              {transactionsLoading && <p className="dashboard-loading" role="status">Loading transactions…</p>}
+              {transactionsFailed && <p className="dashboard-loading" role="alert">We couldn&apos;t load the transactions for this account. Refresh the page to try again.</p>}
+              {hasTransactions && <ImportSummary summary={summary} currency={currency} />}
+
               <section className="dashboard-grid dashboard-grid--main">
-                {/* Financial Activity Section: Visual Graph */}
                 <article className="dashboard-panel">
                   <div className="panel-heading">
                     <div>
@@ -490,10 +493,9 @@ export default function DashboardPage() {
                       <h3>Income vs expenses</h3>
                     </div>
                   </div>
-                  <FinancialActivityGraph transactions={selectedTransactions} />
+                  <FinancialActivityGraph transactions={selectedTransactions} summary={summary} currency={currency} />
                 </article>
 
-                {/* Classification Section: Spending categories */}
                 <article className="dashboard-panel">
                   <div className="panel-heading">
                     <div>
@@ -508,16 +510,24 @@ export default function DashboardPage() {
                       View all transactions
                     </Link>
                   </div>
-                  <ClassificationBreakdown
-                    categories={categories}
-                    totalExpenses={expenses}
-                  />
+                  <ClassificationBreakdown categories={categories} currency={currency} />
+                </article>
+              </section>
+
+              <section className="dashboard-grid">
+                <article className="dashboard-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <p className="panel-kicker">Latest activity</p>
+                      <h3>Recent transactions</h3>
+                    </div>
+                  </div>
+                  <RecentTransactions transactions={recent} currency={currency} />
                 </article>
               </section>
             </>
           )}
 
-          {/* Cards & Accounts Section */}
           <section className="dashboard-section-heading">
             <div>
               <p className="panel-kicker">Your connected accounts</p>
@@ -547,7 +557,7 @@ export default function DashboardPage() {
                           </svg>
                         </div>
                         <div className="card-emv-chip" aria-hidden="true" />
-                        <strong>{account.balance ? formatCurrency(account.balance) : "Awaiting sync"}</strong>
+                        <strong>{accountBalanceKnown(account) ? formatCurrency(account.balance, account.currency) : "Awaiting sync"}</strong>
                         <div className="account-card__bottom">
                           <span className="card-number-display">•••• {account.number}</span>
                           <span>{account.name}</span>
@@ -560,7 +570,7 @@ export default function DashboardPage() {
                         <button type="button" className="account-card-action" onClick={() => editAccountDetails(account)}>
                           Edit details
                         </button>
-                        <button type="button" className="account-card-action account-card-action--danger" onClick={() => removeAccount(account)}>
+                        <button type="button" className="account-card-action account-card-action--danger" onClick={() => setDeletingAccount(account)}>
                           <Icon name="close" size={12} /> Delete
                         </button>
                       </div>
@@ -568,7 +578,6 @@ export default function DashboardPage() {
                   ))}
                 </div>
 
-                {/* Selected Card Details Panel */}
                 <article className="dashboard-panel selected-card-detail" style={{ minWidth: 0 }}>
                   <div className="selected-card-detail__heading">
                     <div>
@@ -581,37 +590,17 @@ export default function DashboardPage() {
                     <>
                       <div className="selected-card-detail__balance">
                         <span>Current ledger balance</span>
-                        <strong>{selectedAccount.balance ? formatCurrency(selectedAccount.balance) : "Awaiting data"}</strong>
+                        <strong>{balanceKnown ? money(selectedAccount.balance) : "Awaiting data"}</strong>
                       </div>
                       <div className="selected-card-detail__stats">
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                          <span>Bank</span>
-                          <b style={{ wordBreak: "break-word" }}>{selectedAccount.bank}</b>
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                          <span>Account number</span>
-                          <b style={{ wordBreak: "break-word" }}>•••• •••• •••• {selectedAccount.number}</b>
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                          <span>Data connection</span>
-                          <b style={{ wordBreak: "break-word" }}>{selectedAccount.source === "banklink" ? "Automatic bank sync" : "Statement import"}</b>
-                        </div>
-                        {selectedAccount.statementName && (
-                          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                            <span>Statement file</span>
-                            <b style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>{selectedAccount.statementName}</b>
-                          </div>
-                        )}
+                        <DetailRow label="Bank" value={selectedAccount.bank} />
+                        <DetailRow label="Account number" value={`•••• •••• •••• ${selectedAccount.number}`} />
+                        <DetailRow label="Data connection" value={selectedAccount.source === "banklink" ? "Automatic bank sync" : "Statement import"} />
+                        {selectedAccount.statementName && <DetailRow label="Statement file" value={selectedAccount.statementName} breakAll />}
                         {selectedAccount.statementPeriodStart && (
-                          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                            <span>Statement period</span>
-                            <b style={{ wordBreak: "break-word" }}>{displayDate(selectedAccount.statementPeriodStart)} – {displayDate(selectedAccount.statementPeriodEnd || selectedAccount.statementPeriodStart)}</b>
-                          </div>
+                          <DetailRow label="Statement period" value={`${displayDate(selectedAccount.statementPeriodStart)} – ${displayDate(selectedAccount.statementPeriodEnd || selectedAccount.statementPeriodStart)}`} />
                         )}
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-                          <span>Last updated</span>
-                          <b style={{ wordBreak: "break-word" }}>{selectedAccount.lastSyncedAt ? new Date(selectedAccount.lastSyncedAt).toLocaleString("en-ZA") : "Not synced yet"}</b>
-                        </div>
+                        <DetailRow label="Last updated" value={selectedAccount.lastSyncedAt ? new Date(selectedAccount.lastSyncedAt).toLocaleString("en-ZA") : "Not synced yet"} />
                       </div>
                     </>
                   )}
@@ -669,22 +658,26 @@ export default function DashboardPage() {
   );
 }
 
+function DetailRow({ label, value, breakAll = false }: { label: string; value: string; breakAll?: boolean }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
+      <span>{label}</span>
+      <b style={breakAll ? { wordBreak: "break-all", overflowWrap: "anywhere" } : { wordBreak: "break-word" }}>{value}</b>
+    </div>
+  );
+}
+
 function ConnectionModal({ editing, bank, method, accountName, accountNumber, statementFile, savingAccount, fieldErrors, onBankChange, onMethodChange, onNameChange, onNumberChange, onFileChange, onSubmit, onClose }: { editing: boolean; bank: string; method: AccountSource; accountName: string; accountNumber: string; statementFile: File | null; savingAccount: boolean; fieldErrors: Record<string, string>; onBankChange: (event: ChangeEvent<HTMLSelectElement>) => void; onMethodChange: (method: AccountSource) => void; onNameChange: (value: string) => void; onNumberChange: (value: string) => void; onFileChange: (file: File | null) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onClose: () => void }) {
   const isFnb = bank === "FNB";
-  
+
   return (
     <div className="dashboard-modal-backdrop">
-      <section 
-        className="dashboard-modal dashboard-modal--connection" 
-        role="dialog" 
-        aria-modal="true" 
+      <section
+        className="dashboard-modal dashboard-modal--connection"
+        role="dialog"
+        aria-modal="true"
         aria-labelledby="connection-title"
-        style={{ 
-          maxHeight: "90vh", 
-          overflowY: "auto", 
-          marginTop: "2rem", 
-          marginBottom: "2rem" 
-        }}
+        style={{ maxHeight: "90vh", overflowY: "auto", marginTop: "2rem", marginBottom: "2rem" }}
       >
         <div className="dashboard-modal__heading">
           <div>
@@ -704,20 +697,17 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
               {banks.map((item) => <option key={item}>{item}</option>)}
             </select>
           </label>
-          
+
           <label className={fieldErrors.accountName ? "field-has-error" : ""} style={{ position: "relative", paddingBottom: fieldErrors.accountName ? "1.25rem" : undefined }}>
             Account label
             <input value={accountName} onChange={(event) => onNameChange(event.target.value)} placeholder="e.g. Main account" required />
             {fieldErrors.accountName && (
-              <span 
-                className="field-error" 
-                style={{ position: "absolute", bottom: 0, left: 0, fontSize: "0.75rem", color: "#ef4444" }}
-              >
+              <span className="field-error" style={{ position: "absolute", bottom: 0, left: 0, fontSize: "0.75rem", color: "#ef4444" }}>
                 {fieldErrors.accountName}
               </span>
             )}
           </label>
-          
+
           <label className={fieldErrors.accountNumber ? "field-has-error" : ""} style={{ position: "relative", paddingBottom: fieldErrors.accountNumber ? "1.25rem" : undefined }}>
             Last four digits
             <input
@@ -730,15 +720,12 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
               required
             />
             {fieldErrors.accountNumber && (
-              <span 
-                className="field-error" 
-                style={{ position: "absolute", bottom: 0, left: 0, fontSize: "0.75rem", color: "#ef4444" }}
-              >
+              <span className="field-error" style={{ position: "absolute", bottom: 0, left: 0, fontSize: "0.75rem", color: "#ef4444" }}>
                 {fieldErrors.accountNumber}
               </span>
             )}
           </label>
-          
+
           {!editing && (
             <>
               <div className="connection-methods">
@@ -765,7 +752,7 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
                   <div style={{ wordBreak: "break-all", maxWidth: "100%", textAlign: "center", padding: "0 1rem" }}>
                     {statementFile ? statementFile.name : "Choose a CSV or PDF statement"}
                   </div>
-                  <input type="file" accept=".csv,.pdf,text/csv,application/pdf" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} />
+                  <input type="file" accept=".csv,.pdf,text/csv,application/pdf" aria-label="Statement file" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} />
                   {fieldErrors.statementFile && (
                     <span className="field-error" style={{ marginTop: "0.5rem", fontSize: "0.75rem", color: "#ef4444" }}>
                       {fieldErrors.statementFile}
@@ -784,7 +771,7 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
               <div style={{ wordBreak: "break-all", maxWidth: "100%", textAlign: "center", padding: "0 1rem" }}>
                 {statementFile ? statementFile.name : "Choose a newer CSV or PDF statement"}
               </div>
-              <input type="file" accept=".csv,.pdf,text/csv,application/pdf" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} />
+              <input type="file" accept=".csv,.pdf,text/csv,application/pdf" aria-label="Statement file" onChange={(event) => onFileChange(event.target.files?.[0] ?? null)} />
             </label>
           )}
           <div className="dashboard-modal__actions">
@@ -799,7 +786,7 @@ function ConnectionModal({ editing, bank, method, accountName, accountNumber, st
   );
 }
 
-function MetricCard({ title, value, icon, primary = false }: { title: string; value: string; icon: IconName; primary?: boolean }) {
+function MetricCard({ title, value, hint, icon, primary = false }: { title: string; value: string; hint: string; icon: IconName; primary?: boolean }) {
   return (
     <article className={`metric-card ${primary ? "metric-card--balance" : ""}`}>
       <div className="metric-card__top">
@@ -807,10 +794,34 @@ function MetricCard({ title, value, icon, primary = false }: { title: string; va
         <span className={`metric-icon ${primary ? "" : "metric-icon--soft"}`}><Icon name={icon} size={16} /></span>
       </div>
       <strong>{value}</strong>
-      <p className={`metric-change ${primary ? "metric-change--light" : ""}`}>
-        {value === "—" ? "Awaiting imported data" : "Active account"}
-      </p>
+      <p className={`metric-change ${primary ? "metric-change--light" : ""}`}>{hint}</p>
     </article>
+  );
+}
+
+/**
+ * Explains what is NOT in the income and expense totals, so the dashboard can be checked against the
+ * statement: transfers and unclassified rows are real money movements that are deliberately excluded.
+ */
+function ImportSummary({ summary, currency }: { summary: Summary; currency: string }) {
+  const range = summary.firstDate && summary.lastDate ? `${displayDate(summary.firstDate)} – ${displayDate(summary.lastDate)}` : null;
+  return (
+    <section
+      className="import-summary"
+      aria-label="Import summary"
+      style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem 1.25rem", fontSize: "0.8rem", color: "var(--foreground-muted)", margin: "0.25rem 0 1rem" }}
+    >
+      <span>{plural(summary.count, "transaction")}{range ? ` · ${range}` : ""}</span>
+      {summary.transferCount > 0 && (
+        <span>{plural(summary.transferCount, "transfer")} ({formatCurrency(summary.transferTotal, currency)}) not counted as income or expenses</span>
+      )}
+      {summary.unclassifiedCount > 0 && (
+        <span style={{ color: "#b45309" }}>{plural(summary.unclassifiedCount, "unclassified transaction")} ({formatCurrency(summary.unclassifiedTotal, currency)}) not included in the totals</span>
+      )}
+      {summary.reviewCount > 0 && (
+        <Link href="/transactions" style={{ color: "#b45309", textDecoration: "underline" }}>{summary.reviewCount} need review</Link>
+      )}
+    </section>
   );
 }
 
@@ -820,6 +831,46 @@ function EmptyState({ text }: { text: string }) {
       <span className="dashboard-empty-state__icon"><Icon name="chart" size={20} /></span>
       <p>{text}</p>
     </div>
+  );
+}
+
+function RecentTransactions({ transactions, currency }: { transactions: AccountTransaction[]; currency: string }) {
+  if (!transactions.length) return <EmptyState text="Recent transactions will appear after transactions are imported." />;
+
+  return (
+    <ul className="recent-transactions" aria-label="Recent transactions" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "0.15rem" }}>
+      {transactions.map((transaction, index) => {
+        const kind = transactionKind(transaction);
+        const theme = getCategoryTheme(transaction.category || "Other");
+        const sign = kind === "income" ? "+" : kind === "expense" ? "-" : "";
+        const color = kind === "income" ? "#10b981" : kind === "expense" ? "#f43f5e" : "var(--foreground-muted)";
+        const rowCurrency = transaction.currency || currency;
+        return (
+          <li
+            key={transaction.id ?? `${transaction.date}-${index}`}
+            style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center", padding: "0.5rem 0", borderBottom: "1px solid var(--border)" }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ overflowWrap: "anywhere", fontWeight: 600 }}>{transactionLabel(transaction)}</div>
+              <small style={{ color: "var(--foreground-muted)", display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                <span>{displayDate(transaction.date)}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                  <span className="category-badge-dot" style={{ backgroundColor: theme.color, width: 8, height: 8, borderRadius: "50%", display: "inline-block" }} />
+                  {transaction.category || "Other"}
+                </span>
+                {needsReview(transaction) && <span style={{ color: "#b45309" }}>Needs review</span>}
+              </small>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <strong style={{ color, whiteSpace: "nowrap" }}>{sign}{formatCurrency(Math.abs(transaction.amount), rowCurrency)}</strong>
+              {typeof transaction.balanceAfter === "number" && (
+                <small style={{ display: "block", color: "var(--foreground-muted)", whiteSpace: "nowrap" }}>Balance {formatCurrency(transaction.balanceAfter, rowCurrency)}</small>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -848,18 +899,12 @@ function DeleteModal({ account, onConfirm, onCancel }: { account: Account; onCon
 function SuccessModal({ info, onClose }: { info: NonNullable<SuccessInfo>; onClose: () => void }) {
   return (
     <div className="dashboard-modal-backdrop">
-      <section 
-        className="dashboard-modal dashboard-modal--confirm" 
-        role="dialog" 
-        aria-modal="true" 
+      <section
+        className="dashboard-modal dashboard-modal--confirm"
+        role="dialog"
+        aria-modal="true"
         aria-labelledby="success-title"
-        style={{
-          maxWidth: "500px",
-          maxHeight: "90vh",
-          overflowY: "auto",
-          marginTop: "2rem",
-          marginBottom: "2rem"
-        }}
+        style={{ maxWidth: "500px", maxHeight: "90vh", overflowY: "auto", marginTop: "2rem", marginBottom: "2rem" }}
       >
         <div className="confirm-icon-wrap confirm-icon-wrap--success">
           <Icon name="check" size={24} />
@@ -873,10 +918,28 @@ function SuccessModal({ info, onClose }: { info: NonNullable<SuccessInfo>; onClo
             <span style={{ flexShrink: 0 }}>Statement file</span>
             <b style={{ wordBreak: "break-all", overflowWrap: "anywhere", textAlign: "right", flex: 1 }}>{info.statementName}</b>
           </div>
+          {info.periodStart && (
+            <div className="success-summary__row" style={{ display: "flex", gap: "1rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <span style={{ flexShrink: 0 }}>Statement period</span>
+              <b style={{ textAlign: "right" }}>{displayDate(info.periodStart)} – {displayDate(info.periodEnd || info.periodStart)}</b>
+            </div>
+          )}
+          {info.parsedCount !== null && (
+            <div className="success-summary__row" style={{ display: "flex", gap: "1rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <span style={{ flexShrink: 0 }}>Rows read from statement</span>
+              <b>{info.parsedCount}</b>
+            </div>
+          )}
           <div className="success-summary__row" style={{ display: "flex", gap: "1rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start" }}>
             <span style={{ flexShrink: 0 }}>Transactions imported</span>
             <b>{info.transactionCount}</b>
           </div>
+          {info.skippedCount > 0 && (
+            <div className="success-summary__row" style={{ display: "flex", gap: "1rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <span style={{ flexShrink: 0 }}>Overlapping transactions skipped</span>
+              <b>{info.skippedCount}</b>
+            </div>
+          )}
         </div>
         <div className="dashboard-modal__actions">
           <button className="button button--primary" type="button" onClick={onClose}>
@@ -888,128 +951,100 @@ function SuccessModal({ info, onClose }: { info: NonNullable<SuccessInfo>; onClo
   );
 }
 
-function FinancialActivityGraph({ transactions }: { transactions: AccountTransaction[] }) {
-  if (!transactions.length) {
+function FinancialActivityGraph({ transactions, summary, currency }: { transactions: AccountTransaction[]; summary: Summary; currency: string }) {
+  const { granularity, buckets } = useMemo(() => buildActivityBuckets(transactions), [transactions]);
+
+  if (!buckets.length) {
     return <EmptyState text="Income and expense activity will appear after transactions are imported." />;
   }
 
-  const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date));
-  const uniqueDates = [...new Set(sorted.map((t) => t.date))];
-
-  type Bucket = { label: string; income: number; expense: number };
-  let buckets: Bucket[] = [];
-
-  if (uniqueDates.length <= 7) {
-    buckets = uniqueDates.map((date) => {
-      const dayTxs = sorted.filter((t) => t.date === date);
-      const inc = dayTxs.filter((t) => t.type === "income").reduce((acc, t) => acc + t.amount, 0);
-      const exp = dayTxs.filter((t) => t.type === "expense").reduce((acc, t) => acc + t.amount, 0);
-      const d = new Date(`${date}T12:00:00`);
-      const label = `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
-      return { label, income: inc, expense: exp };
-    });
-  } else {
-    const bucketCount = 6;
-    const bucketSize = Math.ceil(sorted.length / bucketCount);
-    for (let i = 0; i < sorted.length; i += bucketSize) {
-      const slice = sorted.slice(i, i + bucketSize);
-      const inc = slice.filter((t) => t.type === "income").reduce((acc, t) => acc + t.amount, 0);
-      const exp = slice.filter((t) => t.type === "expense").reduce((acc, t) => acc + t.amount, 0);
-      const dStart = new Date(`${slice[0].date}T12:00:00`);
-      const dEnd = new Date(`${slice[slice.length - 1].date}T12:00:00`);
-      const label = slice[0].date === slice[slice.length - 1].date
-        ? `${dStart.getDate()} ${MONTH_SHORT[dStart.getMonth()]}`
-        : `${dStart.getDate()}–${dEnd.getDate()} ${MONTH_SHORT[dEnd.getMonth()]}`;
-      buckets.push({ label, income: inc, expense: exp });
-    }
-  }
-
-  const totalIncome = transactions.filter((t) => t.type === "income").reduce((acc, t) => acc + t.amount, 0);
-  const totalExpense = transactions.filter((t) => t.type === "expense").reduce((acc, t) => acc + t.amount, 0);
-  const net = totalIncome - totalExpense;
-
-  const maxVal = Math.max(...buckets.flatMap((b) => [b.income, b.expense]), 100);
+  const net = summary.net;
+  const tallest = Math.max(...buckets.flatMap((bucket) => [bucket.income, bucket.expense]));
+  const scale = axisScale(tallest);
 
   const svgWidth = 540;
-  const svgHeight = 155;
-  const paddingLeft = 45;
+  const svgHeight = 170;
+  const paddingLeft = 48;
   const paddingRight = 15;
   const paddingTop = 15;
   const paddingBottom = 28;
   const chartWidth = svgWidth - paddingLeft - paddingRight;
   const chartHeight = svgHeight - paddingTop - paddingBottom;
   const groupWidth = chartWidth / buckets.length;
-  const barWidth = Math.min(Math.max(groupWidth * 0.32, 8), 24);
+  const barWidth = Math.min(Math.max(groupWidth * 0.32, 4), 24);
+  const labelEvery = Math.ceil(buckets.length / 9); // keep the x-axis readable when there are many buckets
+  const periodWord = granularity === "day" ? "day" : granularity === "week" ? "week" : "month";
 
   return (
     <div className="financial-graph">
       <div className="financial-graph__metrics">
         <span className="financial-graph__metric-pill financial-graph__metric-pill--income">
           <Icon name="arrow-down-left" size={13} />
-          Inflow: {formatCurrency(totalIncome)}
+          Inflow: {formatCurrency(summary.income, currency)}
         </span>
         <span className="financial-graph__metric-pill financial-graph__metric-pill--expense">
           <Icon name="arrow-up-right-small" size={13} />
-          Outflow: {formatCurrency(totalExpense)}
+          Outflow: {formatCurrency(summary.expenses, currency)}
         </span>
         <span className="financial-graph__metric-pill financial-graph__metric-pill--net">
-          Net: {net >= 0 ? "+" : ""}{formatCurrency(net)}
+          Net: {net >= 0 ? "+" : ""}{formatCurrency(net, currency)}
         </span>
       </div>
 
       <div className="financial-graph__svg-wrap">
-        <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="financial-graph__svg" preserveAspectRatio="none">
-          {[0, 0.33, 0.66, 1].map((pct, idx) => {
-            const y = paddingTop + chartHeight * (1 - pct);
-            const val = maxVal * pct;
+        <svg
+          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+          className="financial-graph__svg"
+          role="img"
+          aria-label={`Income and expenses by ${periodWord}: ${formatCurrency(summary.income, currency)} in, ${formatCurrency(summary.expenses, currency)} out`}
+        >
+          {scale.ticks.map((tick) => {
+            const y = paddingTop + chartHeight * (1 - tick / scale.max);
             return (
-              <g key={idx}>
+              <g key={tick}>
                 <line x1={paddingLeft} y1={y} x2={svgWidth - paddingRight} y2={y} stroke="var(--border)" strokeDasharray="3 3" opacity={0.65} />
                 <text x={paddingLeft - 6} y={y + 3} textAnchor="end" fontSize="9" fill="var(--foreground-muted)">
-                  {val >= 1000 ? `${Math.round(val / 1000)}k` : Math.round(val)}
+                  {formatAxisValue(tick)}
                 </text>
               </g>
             );
           })}
 
-          {buckets.map((b, i) => {
-            const groupX = paddingLeft + i * groupWidth + (groupWidth - barWidth * 2 - 4) / 2;
-            const incHeight = (b.income / maxVal) * chartHeight;
-            const expHeight = (b.expense / maxVal) * chartHeight;
-            const incY = paddingTop + chartHeight - incHeight;
-            const expY = paddingTop + chartHeight - expHeight;
-            const labelX = paddingLeft + i * groupWidth + groupWidth / 2;
+          {buckets.map((bucket, index) => {
+            const groupX = paddingLeft + index * groupWidth + (groupWidth - barWidth * 2 - 4) / 2;
+            const incomeHeight = (bucket.income / scale.max) * chartHeight;
+            const expenseHeight = (bucket.expense / scale.max) * chartHeight;
+            const labelX = paddingLeft + index * groupWidth + groupWidth / 2;
 
             return (
-              <g key={i}>
-                {/* Income bar */}
+              <g key={bucket.key}>
                 <rect
+                  data-testid="income-bar"
                   x={groupX}
-                  y={incY}
+                  y={paddingTop + chartHeight - incomeHeight}
                   width={barWidth}
-                  height={Math.max(incHeight, b.income > 0 ? 3 : 0)}
+                  height={Math.max(incomeHeight, bucket.income > 0 ? 3 : 0)}
                   rx="3"
                   fill="#10b981"
                 >
-                  <title>{`${b.label} Income: ${formatCurrency(b.income)}`}</title>
+                  <title>{`${bucket.title} income: ${formatCurrency(bucket.income, currency)}`}</title>
                 </rect>
-
-                {/* Expense bar */}
                 <rect
+                  data-testid="expense-bar"
                   x={groupX + barWidth + 4}
-                  y={expY}
+                  y={paddingTop + chartHeight - expenseHeight}
                   width={barWidth}
-                  height={Math.max(expHeight, b.expense > 0 ? 3 : 0)}
+                  height={Math.max(expenseHeight, bucket.expense > 0 ? 3 : 0)}
                   rx="3"
                   fill="#f43f5e"
                 >
-                  <title>{`${b.label} Expense: ${formatCurrency(b.expense)}`}</title>
+                  <title>{`${bucket.title} expenses: ${formatCurrency(bucket.expense, currency)}`}</title>
                 </rect>
-
-                {/* Date label */}
-                <text x={labelX} y={svgHeight - 8} textAnchor="middle" fontSize="9" fill="var(--foreground-muted)">
-                  {b.label}
-                </text>
+                {index % labelEvery === 0 && (
+                  <text x={labelX} y={svgHeight - 8} textAnchor="middle" fontSize="9" fill="var(--foreground-muted)">
+                    {bucket.label}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -1019,61 +1054,45 @@ function FinancialActivityGraph({ transactions }: { transactions: AccountTransac
       <div className="financial-graph__legend">
         <span><i className="financial-graph__dot financial-graph__dot--income" /> Income (Credits)</span>
         <span><i className="financial-graph__dot financial-graph__dot--expense" /> Expenses (Debits)</span>
+        <span style={{ marginLeft: "auto" }}>Totals by {periodWord}</span>
       </div>
     </div>
   );
 }
 
-function ClassificationBreakdown({
-  categories,
-  totalExpenses,
-}: {
-  categories: Array<[string, number]>;
-  totalExpenses: number;
-}) {
+function ClassificationBreakdown({ categories, currency }: { categories: CategoryTotal[]; currency: string }) {
   if (!categories.length) {
     return <EmptyState text="Classified expense categories will appear after transactions are imported." />;
   }
 
   return (
     <div className="classification-wrap">
-      {/* Segmented Distribution Bar */}
       <div className="category-progress-track" title="Spending distribution">
-        {categories.map(([cat, amt]) => {
-          const pct = totalExpenses ? (amt / totalExpenses) * 100 : 0;
-          const theme = getCategoryTheme(cat);
-          return (
-            <div
-              key={cat}
-              className="category-progress-segment"
-              style={{ width: `${Math.max(pct, 1)}%`, backgroundColor: theme.color }}
-              title={`${cat}: ${formatCurrency(amt)} (${Math.round(pct)}%)`}
-            />
-          );
-        })}
+        {categories.map(({ category, amount, share, percent }) => (
+          <div
+            key={category}
+            className="category-progress-segment"
+            style={{ width: `${share * 100}%`, backgroundColor: getCategoryTheme(category).color }}
+            title={`${category}: ${formatCurrency(amount, currency)} (${percent}%)`}
+          />
+        ))}
       </div>
 
-      {/* Category Cards Grid */}
       <div className="classification-cards">
-        {categories.map(([category, amount]) => {
-          const pct = totalExpenses ? Math.round((amount / totalExpenses) * 100) : 0;
+        {categories.map(({ category, amount, count, percent }) => {
           const theme = getCategoryTheme(category);
-
           return (
-            <div
-              key={category}
-              className="category-card"
-            >
+            <div key={category} className="category-card">
               <div className="category-card__left">
                 <span className="category-badge-dot" style={{ backgroundColor: theme.color }} />
                 <div className="category-card__info">
                   <b>{category}</b>
-                  <small>{pct}% of expenses</small>
+                  <small>{percent}% of expenses</small>
                 </div>
               </div>
               <div className="category-card__right">
-                <strong>{formatCurrency(amount)}</strong>
-                <small>{pct}% of total</small>
+                <strong>{formatCurrency(amount, currency)}</strong>
+                <small>{plural(count, "transaction")}</small>
               </div>
             </div>
           );
