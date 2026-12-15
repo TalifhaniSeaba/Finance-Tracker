@@ -55,6 +55,8 @@ jobs:
       - name: Build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:5000
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
           NEXT_TELEMETRY_DISABLED: "1"
         run: pnpm build
 
@@ -107,6 +109,9 @@ jobs:
     name: Security checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,9 +148,13 @@ jobs:
           cat > .env.ci <<'EOF'
           SUPABASE_URL=https://example.supabase.co
           SUPABASE_ANON_KEY=ci-dummy-key
+          SUPABASE_SERVICE_ROLE_KEY=ci-dummy-key
           GEMINI_API_KEY=ci-dummy-key
           BANKLINK_API_KEY=ci-dummy-key
           BANKLINK_WEBHOOK_SECRET=ci-dummy-secret
+          NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-dummy-anon-key
+          NEXT_PUBLIC_API_URL=http://localhost:5000
           EOF
 
       - name: Build and start the stack, wait for healthchecks
@@ -187,8 +196,9 @@ jobs:
           E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
         run: |
           {
-            echo "SUPABASE_URL=${E2E_SUPABASE_URL}"
-            echo "SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY}"
+            echo "NEXT_PUBLIC_SUPABASE_URL=${E2E_SUPABASE_URL}"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY}"
+            echo "NEXT_PUBLIC_API_URL=http://localhost:5000"
             echo "GEMINI_API_KEY=ci-dummy-key"
             echo "BANKLINK_API_KEY=ci-dummy-key"
             echo "BANKLINK_WEBHOOK_SECRET=ci-dummy-secret"
