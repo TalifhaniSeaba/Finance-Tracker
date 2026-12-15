@@ -94,7 +94,7 @@ jobs:
       - name: Unit/integration tests
         env:
           SUPABASE_URL: https://example.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: ci-dummy-key
+          SUPABASE_ANON_KEY: ci-dummy-key
           GEMINI_API_KEY: ci-dummy-key
           BANKLINK_API_KEY: ci-dummy-key
           BANKLINK_WEBHOOK_SECRET: ci-dummy-secret
@@ -142,7 +142,7 @@ jobs:
         run: |
           cat > .env.ci <<'EOF'
           SUPABASE_URL=https://example.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY=ci-dummy-key
+          SUPABASE_ANON_KEY=ci-dummy-key
           GEMINI_API_KEY=ci-dummy-key
           BANKLINK_API_KEY=ci-dummy-key
           BANKLINK_WEBHOOK_SECRET=ci-dummy-secret
@@ -184,11 +184,11 @@ jobs:
       - name: Create env file from a TEST Supabase project (never production)
         env:
           E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
-          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
         run: |
           {
             echo "SUPABASE_URL=${E2E_SUPABASE_URL}"
-            echo "SUPABASE_SERVICE_ROLE_KEY=${E2E_SUPABASE_SERVICE_ROLE_KEY}"
+            echo "SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY}"
             echo "GEMINI_API_KEY=ci-dummy-key"
             echo "BANKLINK_API_KEY=ci-dummy-key"
             echo "BANKLINK_WEBHOOK_SECRET=ci-dummy-secret"
