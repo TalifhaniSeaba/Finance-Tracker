@@ -1,3 +1,4 @@
+import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Account, AccountTransaction } from "../services/accountServices";
@@ -26,7 +27,7 @@ jest.mock("../services/accountServices", () => ({
 jest.mock("../components/DashboardNavbar", () => ({ __esModule: true, default: () => null }));
 
 jest.mock("next/link", () => {
-  const React = require("react") as typeof import("react");
+  //const React = require("react") as typeof import("react");
   return {
     __esModule: true,
     default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => React.createElement("a", { href, ...rest }, children),

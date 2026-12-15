@@ -98,10 +98,13 @@ const getRow = (name: string) =>
 const queryRow = (name: string) =>
   screen.queryByRole("row", { name: `View details for ${name}` });
 
+type TestAccount = typeof account1;
+type TestTransaction = (typeof baseTransactions)[number];
+
 async function renderPage({
   accounts = [account1],
   transactions = baseTransactions,
-}: { accounts?: any[]; transactions?: any[] } = {}) {
+}: { accounts?: TestAccount[]; transactions?: TestTransaction[] } = {}) {
   mockListAccounts.mockResolvedValue({ accounts });
   mockListTransactions.mockResolvedValue({ transactions });
   const user = userEvent.setup();

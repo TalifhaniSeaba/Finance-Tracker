@@ -248,14 +248,15 @@ describe("uploadStatement", () => {
         setTimeout(() => this.onerror?.(), 0);
       }
     }
-    (global as any).FileReader = FailingFileReader;
+    (global as unknown as { FileReader: typeof FileReader }).FileReader =
+  FailingFileReader as unknown as typeof FileReader;
 
     try {
       const file = new File(["x"], "bad.csv", { type: "text/csv" });
       await expect(uploadStatement("acc-1", file)).rejects.toBe(readerError);
       expect(mockApiFetch).not.toHaveBeenCalled();
     } finally {
-      (global as any).FileReader = originalFileReader;
+      (global as unknown as { FileReader: typeof FileReader }).FileReader = originalFileReader;
     }
   });
 
@@ -270,15 +271,16 @@ describe("uploadStatement", () => {
         setTimeout(() => this.onerror?.(), 0);
       }
     }
-    (global as any).FileReader = FailingFileReader;
-
+    (global as unknown as { FileReader: typeof FileReader }).FileReader =
+  FailingFileReader as unknown as typeof FileReader;
+    
     try {
       const file = new File(["x"], "bad.csv", { type: "text/csv" });
       await expect(uploadStatement("acc-1", file)).rejects.toThrow(
         "Unable to read statement file."
       );
     } finally {
-      (global as any).FileReader = originalFileReader;
+      (global as unknown as { FileReader: typeof FileReader }).FileReader = originalFileReader;
     }
   });
 
