@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate'; 
 import { validate } from '../middleware/validate';
 import * as c from '../controllers/budgetController';
-import { monthParams, saveBody, autoBody, simBody, moveBody } from '../src/validators/budgetValidators';
+import { monthParams, saveBody, autoBody, simBody, moveBody } from '../middleware/budgetValidators';
 
 const router = Router();
 
