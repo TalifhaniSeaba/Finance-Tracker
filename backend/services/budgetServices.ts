@@ -145,14 +145,34 @@ async function getBudgetRow(userId: string, month: string) {
 
 async function expensesForMonth(userId: string, month: string) {
   const next = offsetMonth(month, 1);
-  const { data, error } = await supabase
-    .from('transactions')
-    .select('date, amount, category')
-    .eq('user_id', userId).eq('type', 'expense')
-    .gte('date', `${month}-01`).lt('date', `${next}-01`);
-  if (error) throw error;
-  return data ?? [];
+  const PAGE = 1000; 
+  const rows: { date: string; amount: number; category: string }[] = [];
+
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('transaction_date, amount, category')
+      .eq('user_id', userId)
+      .eq('transaction_type', 'expense')
+      .gte('transaction_date', `${month}-01`)
+      .lt('transaction_date', `${next}-01`)
+      .order('transaction_date', { ascending: true })
+      .order('id', { ascending: true }) 
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+
+    for (const t of data ?? []) {
+      rows.push({
+        date: String(t.transaction_date).slice(0, 10),
+        amount: Math.abs(Number(t.amount)),     
+        category: (t.category as string)?.trim() || 'Other',
+      });
+    }
+    if (!data || data.length < PAGE) break;
+  }
+  return rows;
 }
+
 
 export async function getBudgetView(userId: string, month: string) {
   const info = monthInfo(month);
