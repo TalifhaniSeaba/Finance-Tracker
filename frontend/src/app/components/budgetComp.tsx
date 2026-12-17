@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { budgetApi } from '../services/budgetServices';
 import type { BudgetView, Envelope, Forecast, SimResult, Suggestion } from '../types/budget';
 
@@ -277,5 +277,102 @@ export function Suggestions({ month, items, onApplied }:
         </ul>
       )}
     </section>
+  );
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_SHORT = MONTH_NAMES.map(m => m.slice(0, 3));
+
+const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
+export const shiftMonth = (k: string, delta: number) => {
+  const [y, m] = k.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKey(d.getFullYear(), d.getMonth() + 1);
+};
+
+const Chevron = ({ dir }: { dir: 'left' | 'right' | 'down' }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden className={dir === 'down' ? 'bgt-picker__chev' : undefined}>
+    <path d={dir === 'left' ? 'M15 18l-6-6 6-6' : dir === 'right' ? 'M9 18l6-6-6-6' : 'M6 9l6 6 6-6'} />
+  </svg>
+);
+
+export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead = 12 }:
+  { value: string; onChange: (key: string) => void; minKey?: string; monthsAhead?: number }) {
+  const [open, setOpen] = useState(false);
+  const [vy, vm] = value.split('-').map(Number);
+  const [year, setYear] = useState(vy);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const now = new Date();
+  const currentKey = monthKey(now.getFullYear(), now.getMonth() + 1);
+  const maxKey = shiftMonth(currentKey, monthsAhead);   
+  const minYear = Number(minKey.slice(0, 4));
+  const maxYear = Number(maxKey.slice(0, 4));
+
+  useEffect(() => { if (open) setYear(vy); }, [open, vy]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
+  const pick = (k: string) => { onChange(k); setOpen(false); };
+
+  return (
+    <div className="bgt-picker" ref={rootRef}>
+      <button className="bgt-picker__arrow" aria-label="Previous month"
+        disabled={value <= minKey} onClick={() => onChange(shiftMonth(value, -1))}>
+        <Chevron dir="left" />
+      </button>
+
+      <button className="bgt-picker__trigger" aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => setOpen(o => !o)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <rect x="3" y="4" width="18" height="18" rx="3" /><path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
+        <span>{MONTH_NAMES[vm - 1]} {vy}</span>
+        <Chevron dir="down" />
+      </button>
+
+      <button className="bgt-picker__arrow" aria-label="Next month"
+        disabled={value >= maxKey} onClick={() => onChange(shiftMonth(value, 1))}>
+        <Chevron dir="right" />
+      </button>
+
+      {open && (
+        <div className="bgt-picker__pop" role="dialog" aria-label="Choose month and year">
+          <div className="bgt-picker__year">
+            <button aria-label="Previous year" disabled={year <= minYear} onClick={() => setYear(y => y - 1)}><Chevron dir="left" /></button>
+            <b className="tnum">{year}</b>
+            <button aria-label="Next year" disabled={year >= maxYear} onClick={() => setYear(y => y + 1)}><Chevron dir="right" /></button>
+          </div>
+
+          <div className="bgt-picker__grid">
+            {MONTH_SHORT.map((label, i) => {
+              const k = monthKey(year, i + 1);
+              return (
+                <button key={k} disabled={k < minKey || k > maxKey}
+                  className={`bgt-picker__month${k === value ? ' is-selected' : ''}${k === currentKey ? ' is-current' : ''}`}
+                  aria-label={`${MONTH_NAMES[i]} ${year}`} aria-pressed={k === value} onClick={() => pick(k)}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bgt-picker__foot">
+            <button className="bgt-link-btn" disabled={value === currentKey} onClick={() => pick(currentKey)}>
+              Jump to this month
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
