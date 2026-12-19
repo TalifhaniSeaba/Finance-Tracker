@@ -1,6 +1,8 @@
 import { supabase } from '../src/config/supabase';
 
 
+
+
 export type EnvelopeStatus = 'on_track' | 'watch' | 'at_risk' | 'over';
 export type EnvelopeKind = 'fixed' | 'flexible';
 export interface MonthInfo { daysInMonth: number; day: number; daysLeft: number }
@@ -78,7 +80,8 @@ export function buildForecast(args: {
 
 export function simulate(envs: EnvelopeInput[], changes: SimChange[], info: MonthInfo) {
   const cutBy = new Map(changes.map(c => [c.category, c.cutPct / 100]));
-  let before = 0, after = 0;
+  let before = 0;
+  let after = 0;
   const perCategory = envs.map(e => {
     const b = computePacing(e, info).projected;
     const cut = e.kind === 'flexible' ? cutBy.get(e.category) ?? 0 : 0;
@@ -134,16 +137,25 @@ export function buildSuggestions(
   return out;
 }
 
-async function getBudgetRow(userId: string, month: string) {
+
+async function assertAccount(userId: string, accountId: string) {
+  const { data, error } = await supabase
+    .from('bank_accounts').select('id').eq('id', accountId).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error('Account not found'), { status: 404 });
+}
+
+async function getBudgetRow(userId: string, accountId: string, month: string) {
   const { data, error } = await supabase
     .from('budgets')
     .select('id, income, budget_envelopes(id, category, kind, limit_amount)')
-    .eq('user_id', userId).eq('month', month).maybeSingle();
+    .eq('user_id', userId).eq('account_id', accountId).eq('month', month)
+    .maybeSingle();
   if (error) throw error;
   return data;
 }
 
-async function expensesForMonth(userId: string, month: string) {
+async function txForMonth(userId: string, accountId: string, month: string, kind: 'expense' | 'income') {
   const next = offsetMonth(month, 1);
   const PAGE = 1000; 
   const rows: { date: string; amount: number; category: string }[] = [];
@@ -152,19 +164,16 @@ async function expensesForMonth(userId: string, month: string) {
     const { data, error } = await supabase
       .from('transactions')
       .select('transaction_date, amount, category')
-      .eq('user_id', userId)
-      .eq('transaction_type', 'expense')
-      .gte('transaction_date', `${month}-01`)
-      .lt('transaction_date', `${next}-01`)
-      .order('transaction_date', { ascending: true })
-      .order('id', { ascending: true }) 
+      .eq('user_id', userId).eq('account_id', accountId)
+      .eq('transaction_type', kind) 
+      .gte('transaction_date', `${month}-01`).lt('transaction_date', `${next}-01`)
+      .order('transaction_date', { ascending: true }).order('id', { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
-
     for (const t of data ?? []) {
       rows.push({
         date: String(t.transaction_date).slice(0, 10),
-        amount: Math.abs(Number(t.amount)),     
+        amount: Math.abs(Number(t.amount)), 
         category: (t.category as string)?.trim() || 'Other',
       });
     }
@@ -172,21 +181,65 @@ async function expensesForMonth(userId: string, month: string) {
   }
   return rows;
 }
+const expensesForMonth = (u: string, a: string, m: string) => txForMonth(u, a, m, 'expense');
 
+async function lastTxDate(userId: string, accountId: string, month: string) {
+  const next = offsetMonth(month, 1);
+  const { data, error } = await supabase
+    .from('transactions').select('transaction_date')
+    .eq('user_id', userId).eq('account_id', accountId)
+    .gte('transaction_date', `${month}-01`).lt('transaction_date', `${next}-01`)
+    .order('transaction_date', { ascending: false }).limit(1);
+  if (error) throw error;
+  return data?.[0] ? String(data[0].transaction_date).slice(0, 10) : null;
+}
 
-export async function getBudgetView(userId: string, month: string) {
-  const info = monthInfo(month);
-  const [row, txs] = await Promise.all([getBudgetRow(userId, month), expensesForMonth(userId, month)]);
+async function resolveInfo(userId: string, accountId: string, month: string) {
+  const today = new Date();
+  const last = await lastTxDate(userId, accountId, month);
+  let asOf = today;
+  let isStale = false;
+  if (keyOf(today) === month && last) {
+    const lastDate = new Date(`${last}T00:00:00`);
+    if (lastDate < today) asOf = lastDate;
+    isStale = (today.getTime() - lastDate.getTime()) / 86_400_000 > 3;
+  }
+  return { info: monthInfo(month, asOf), last, isStale };
+}
+
+async function monthsByAccount(userId: string) {
+  const { data, error } = await supabase.rpc('account_data_months', { p_user: userId });
+  if (error) throw error;
+  const map = new Map<string, string[]>();
+  (data ?? []).forEach((r: { out_account: string; ym: string }) =>
+    map.set(r.out_account, [...(map.get(r.out_account) ?? []), r.ym]));
+  map.forEach((v, k) => map.set(k, v.sort()));
+  return map;
+}
+
+async function buildView(userId: string, accountId: string, month: string) {
+  const [row, txs, ctx] = await Promise.all([
+    getBudgetRow(userId, accountId, month),
+    expensesForMonth(userId, accountId, month),
+    resolveInfo(userId, accountId, month),
+  ]);
+  const { info } = ctx;
+
+  const next = offsetMonth(month, 1);
+  const unclassified = await supabase
+    .from('transactions')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).eq('account_id', accountId).eq('transaction_type', 'unknown')
+    .gte('transaction_date', `${month}-01`).lt('transaction_date', `${next}-01`);
+  if (unclassified.error) throw unclassified.error;
 
   const spent = new Map<string, number>();
-  txs.forEach(t => spent.set(t.category, (spent.get(t.category) ?? 0) + Math.abs(Number(t.amount))));
+  txs.forEach(t => spent.set(t.category, (spent.get(t.category) ?? 0) + t.amount));
 
   const envelopes = (row?.budget_envelopes ?? []).map(e => ({
     id: e.id as string,
     ...computePacing(
-      { category: e.category, kind: e.kind, limit: Number(e.limit_amount), spent: spent.get(e.category) ?? 0 },
-      info,
-    ),
+      { category: e.category, kind: e.kind, limit: Number(e.limit_amount), spent: spent.get(e.category) ?? 0 }, info),
   }));
 
   const income = Number(row?.income ?? 0);
@@ -198,80 +251,121 @@ export async function getBudgetView(userId: string, month: string) {
     totalSpent: r2(envelopes.reduce((s, e) => s + e.spent, 0)),
     safeToSpendToday: info.daysLeft > 0 ? r2(flexLeft / info.daysLeft) : 0,
     day: info.day, daysInMonth: info.daysInMonth, envelopes,
+    txCount: txs.length, unclassifiedCount: unclassified.count ?? 0,
+    dataAsOf: ctx.last, isStale: ctx.isStale,
   };
 }
 
+export async function listDataMonths(userId: string) {
+  const map = await monthsByAccount(userId);
+  return Object.fromEntries(map) as Record<string, string[]>; // { accountId: ['2026-09', ...] }
+}
+
+export async function getBudgetView(userId: string, accountId: string, month: string) {
+  await assertAccount(userId, accountId);
+  return buildView(userId, accountId, month);
+}
+
 export async function saveBudget(
-  userId: string, month: string, income: number,
+  userId: string, accountId: string, month: string, income: number,
   envelopes: { category: string; kind: EnvelopeKind; limit: number }[],
 ) {
+  await assertAccount(userId, accountId);
   const { data: b, error } = await supabase
     .from('budgets')
-    .upsert({ user_id: userId, month, income, updated_at: new Date().toISOString() }, { onConflict: 'user_id,month' })
+    .upsert(
+      { user_id: userId, account_id: accountId, month, income, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,account_id,month' })
     .select('id').single();
   if (error) throw error;
 
-  const rows = envelopes.map(e => ({ budget_id: b.id, category: e.category, kind: e.kind, limit_amount: e.limit }));
-  const { error: e2 } = await supabase.from('budget_envelopes').upsert(rows, { onConflict: 'budget_id,category' });
-  if (e2) throw e2;
-  return getBudgetView(userId, month);
+  const keep = envelopes.map(e => e.category);
+  const del = supabase.from('budget_envelopes').delete().eq('budget_id', b.id);
+  const { error: eDel } = keep.length
+    ? await del.not('category', 'in', `(${keep.map(c => `"${c.replace(/"/g, '')}"`).join(',')})`)
+    : await del;
+  if (eDel) throw eDel;
+
+  if (envelopes.length) {
+    const rows = envelopes.map(e => ({ budget_id: b.id, category: e.category, kind: e.kind, limit_amount: e.limit }));
+    const { error: e2 } = await supabase.from('budget_envelopes').upsert(rows, { onConflict: 'budget_id,category' });
+    if (e2) throw e2;
+  }
+  return buildView(userId, accountId, month);
 }
 
-export async function getForecast(userId: string, month: string) {
-  const info = monthInfo(month);
+export async function getForecast(userId: string, accountId: string, month: string) {
+  await assertAccount(userId, accountId);
   const prevKey = offsetMonth(month, -1);
-  const [view, txs, prevTx] = await Promise.all([
-    getBudgetView(userId, month), expensesForMonth(userId, month), expensesForMonth(userId, prevKey),
+  const [view, txs, prevTx, ctx] = await Promise.all([
+    buildView(userId, accountId, month),
+    expensesForMonth(userId, accountId, month),
+    expensesForMonth(userId, accountId, prevKey),
+    resolveInfo(userId, accountId, month),
   ]);
+  const { info } = ctx;
 
   const dailyActual = Array.from({ length: info.day }, () => 0);
   txs.forEach(t => {
-    const d = Number(String(t.date).slice(8, 10));
-    if (d >= 1 && d <= info.day) dailyActual[d - 1] += Math.abs(Number(t.amount));
+    const d = Number(t.date.slice(8, 10));
+    if (d >= 1 && d <= info.day) dailyActual[d - 1] += t.amount;
   });
 
-  const trailingDailyAvg =
-    prevTx.reduce((s, t) => s + Math.abs(Number(t.amount)), 0) / monthInfo(prevKey).daysInMonth;
+  const trailingDailyAvg = prevTx.reduce((s, t) => s + t.amount, 0) / monthInfo(prevKey).daysInMonth;
   const fixedRemaining = view.envelopes
     .filter(e => e.kind === 'fixed').reduce((s, e) => s + Math.max(0, e.limit - e.spent), 0);
 
   return buildForecast({ dailyActual, trailingDailyAvg, fixedRemaining, totalLimit: view.assigned, info });
 }
 
-export async function runSimulation(userId: string, month: string, changes: SimChange[]) {
-  const view = await getBudgetView(userId, month);
+export async function runSimulation(userId: string, accountId: string, month: string, changes: SimChange[]) {
+  await assertAccount(userId, accountId);
+  const view = await buildView(userId, accountId, month);
+  const info: MonthInfo = { daysInMonth: view.daysInMonth, day: view.day, daysLeft: view.daysInMonth - view.day };
   return simulate(
     view.envelopes.map(e => ({ category: e.category, kind: e.kind, limit: e.limit, spent: e.spent })),
-    changes, monthInfo(month),
+    changes, info,
   );
 }
 
-export async function getSuggestions(userId: string, month: string) {
-  return buildSuggestions((await getBudgetView(userId, month)).envelopes);
+export async function getSuggestions(userId: string, accountId: string, month: string) {
+  await assertAccount(userId, accountId);
+  return buildSuggestions((await buildView(userId, accountId, month)).envelopes);
 }
 
-export async function suggestAllocation(userId: string, month: string, income?: number) {
+export async function suggestAllocation(userId: string, accountId: string, month: string, income?: number) {
+  await assertAccount(userId, accountId);
+  const all = (await monthsByAccount(userId)).get(accountId) ?? [];
+  const before = all.filter(m => m < month).slice(-3);
+  const sources = before.length ? before : all.filter(m => m === month);
+  if (!sources.length) return { envelopes: [] as { category: string; kind: EnvelopeKind; limit: number }[], income: income ?? 0 };
+
   const totals = new Map<string, number>();
-  for (const delta of [-1, -2, -3]) {
-    (await expensesForMonth(userId, offsetMonth(month, delta))).forEach(t =>
-      totals.set(t.category, (totals.get(t.category) ?? 0) + Math.abs(Number(t.amount)) / 3));
+  let incomeAvg = 0;
+  for (const m of sources) {
+    (await expensesForMonth(userId, accountId, m)).forEach(t =>
+      totals.set(t.category, (totals.get(t.category) ?? 0) + t.amount / sources.length));
+    incomeAvg += (await txForMonth(userId, accountId, m, 'income')).reduce((s, t) => s + t.amount, 0) / sources.length;
   }
-  const FIXED = new Set(['Housing', 'Subscriptions', 'Insurance']); // tune to your classifier's categories
+
+  const FIXED = new Set(['Housing', 'Rent', 'Subscriptions', 'Insurance']); 
   const history = [...totals].map(([category, avg]) => ({
     category, avg, kind: (FIXED.has(category) ? 'fixed' : 'flexible') as EnvelopeKind,
   }));
-  const inc = income ?? Number((await getBudgetRow(userId, month))?.income ?? 0);
-  return { envelopes: autoAllocate(history, inc) };
+  const saved = Number((await getBudgetRow(userId, accountId, month))?.income ?? 0);
+  const inc = income || saved || Math.round(incomeAvg);
+  return { envelopes: autoAllocate(history, inc), income: inc };
 }
 
 export async function moveFunds(
-  userId: string, month: string, from: string, to: string, amount: number, reason?: string,
+  userId: string, accountId: string, month: string, from: string, to: string, amount: number, reason?: string,
 ) {
-  const row = await getBudgetRow(userId, month);
+  await assertAccount(userId, accountId);
+  const row = await getBudgetRow(userId, accountId, month);
   if (!row) throw Object.assign(new Error('Budget not found'), { status: 404 });
   const { error } = await supabase.rpc('move_envelope_funds', {
     p_budget: row.id, p_from: from, p_to: to, p_amount: amount, p_reason: reason ?? null,
   });
   if (error) throw Object.assign(new Error(error.message), { status: 400 });
-  return getBudgetView(userId, month);
+  return buildView(userId, accountId, month);
 }

@@ -1,27 +1,54 @@
 'use client';
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, ReactNode, useState, useRef } from 'react';
 import { budgetApi } from '../services/budgetServices';
-import type { BudgetView, Envelope, Forecast, SimResult, Suggestion } from '../types/budget';
+import type { BudgetView, BudgetAccount, Envelope, Forecast, SimResult, Suggestion } from '../types/budget';
+
 
 const zar = (n: number) =>
   new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(n);
 
+const shortDate = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+
+const monthLabel = (k: string) =>
+  new Date(`${k}-01T00:00:00`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
+
 const PALETTE = ['var(--primary)', 'var(--accent)', 'var(--accent-strong)', 'var(--success)', 'var(--warning)'];
 const STATUS_TEXT = { on_track: 'On track', watch: 'Watch', at_risk: 'At risk', over: 'Over budget' } as const;
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_SHORT = MONTH_NAMES.map(m => m.slice(0, 3));
+const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
+
+export const shiftMonth = (k: string, delta: number) => {
+  const [y, m] = k.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKey(d.getFullYear(), d.getMonth() + 1);
+};
 
 export function BudgetHero({ budget }: { budget: BudgetView }) {
   const monthPct = (budget.day / budget.daysInMonth) * 100;
   const spentPct = budget.assigned ? Math.min(100, (budget.totalSpent / budget.assigned) * 100) : 0;
   const counts = budget.envelopes.reduce<Record<string, number>>(
     (a, e) => ({ ...a, [e.status]: (a[e.status] ?? 0) + 1 }), {});
+  const daysLeft = budget.daysInMonth - budget.day;
+  const closed = daysLeft === 0;
+  const left = budget.assigned - budget.totalSpent;
 
   return (
     <section className="bgt-hero" aria-label="Budget summary">
       <div>
-        <p className="bgt-hero__label">Safe to spend today</p>
-        <p className="bgt-hero__figure tnum">{zar(budget.safeToSpendToday)}<small> /day</small></p>
+        <p className="bgt-hero__label">
+          {closed ? (left >= 0 ? 'Left over this month' : 'Over budget by') : 'Safe to spend today'}
+        </p>
+        <p className="bgt-hero__figure tnum">
+          {closed ? zar(Math.abs(left)) : zar(budget.safeToSpendToday)}
+          {!closed && <small> /day</small>}
+        </p>
         <p className="bgt-hero__sub">
-          {zar(budget.assigned - budget.totalSpent)} left to spend with {budget.daysInMonth - budget.day} days to go.
+          {closed
+            ? `You spent ${zar(budget.totalSpent)} of ${zar(budget.assigned)} planned.`
+            : `${zar(left)} left to spend with ${daysLeft} days to go${budget.dataAsOf ? `, based on statements up to ${shortDate(budget.dataAsOf)}` : ''}.`}
         </p>
       </div>
       <div>
@@ -37,6 +64,45 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
         </div>
       </div>
     </section>
+  );
+}
+
+export function DataNotice({ budget, account, month, onJump }:
+  { budget: BudgetView; account: BudgetAccount; month: string; onJump: (m: string) => void }) {
+  const latest = account.months[account.months.length - 1];
+    const notes: ReactNode[] = [];
+
+  if (budget.txCount === 0) {
+    notes.push(
+      <div key="none">
+        <p>No expenses found for {account.name} in {monthLabel(month)}.</p>
+        {latest && latest !== month && (
+          <button className="bgt-link-btn" onClick={() => onJump(latest)}>
+            Jump to {monthLabel(latest)}, the latest month with data
+          </button>
+        )}
+      </div>,
+    );
+  }
+  if (budget.isStale && budget.dataAsOf) {
+    notes.push(<p key="stale">Your latest statement transaction is from {shortDate(budget.dataAsOf)}. Pacing is calculated up to that date.</p>);
+  }
+  if (budget.unclassifiedCount > 0) {
+    const one = budget.unclassifiedCount === 1;
+    notes.push(
+      <p key="unc">
+        {budget.unclassifiedCount} {one ? 'transaction' : 'transactions'} this month {one ? "isn't" : "aren't"} classified yet,
+        so {one ? "it isn't" : "they aren't"} counted in any envelope.
+      </p>,
+    );
+  }
+  if (!notes.length) return null;
+
+  return (
+    <div className="bgt-notice" role="status">
+      <span aria-hidden>ⓘ</span>
+      <div>{notes}</div>
+    </div>
   );
 }
 
@@ -79,50 +145,93 @@ function EnvelopeRow({ env, limit, editing, onLimit }:
   );
 }
 
-export function AllocationPlanner({ month, budget, onSaved }:
-  { month: string; budget: BudgetView; onSaved: () => void }) {
+type Draft = Record<string, { kind: 'fixed' | 'flexible'; limit: number }>;
+
+export function AllocationPlanner({ accountId, month, budget, onSaved }:
+  { accountId: string; month: string; budget: BudgetView; onSaved: () => void }) {
+  const fromBudget = (): Draft =>
+    Object.fromEntries(budget.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }]));
+
   const [editing, setEditing] = useState(false);
   const [income, setIncome] = useState(budget.income);
-  const [limits, setLimits] = useState<Record<string, number>>(
-    () => Object.fromEntries(budget.envelopes.map(e => [e.category, e.limit])));
+  const [draft, setDraft] = useState<Draft>(fromBudget);
+  const [newCat, setNewCat] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setIncome(budget.income);
-    setLimits(Object.fromEntries(budget.envelopes.map(e => [e.category, e.limit])));
+    setDraft(fromBudget());
+    setEditing(false);
+    
   }, [budget]);
 
-  const assigned = useMemo(() => Object.values(limits).reduce((a, b) => a + b, 0), [limits]);
+  const cats = Object.keys(draft);
+  const assigned = cats.reduce((s, c) => s + draft[c].limit, 0);
   const unassigned = income - assigned;
+
+  const rows: Envelope[] = cats.map(c =>
+    budget.envelopes.find(e => e.category === c) ?? {
+      id: `new-${c}`, category: c, kind: draft[c].kind, limit: 0, spent: 0,
+      remaining: 0, expectedByNow: 0, projected: 0, dailySafe: 0, status: 'on_track',
+    });
+
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong');
+
+  const autoFill = async () => {
+    setError(null);
+    try {
+      const r = await budgetApi.autoAllocate(accountId, month, income || undefined);
+      if (!r.envelopes.length) { setError('No earlier statement data to build a plan from for this account.'); return; }
+      setDraft(Object.fromEntries(r.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }])));
+      if (!income && r.income) setIncome(r.income);
+      setEditing(true);
+    } catch (e) { fail(e); }
+  };
 
   const save = async () => {
     setSaving(true);
+    setError(null);
     try {
-      await budgetApi.save(month, income,
-        budget.envelopes.map(e => ({ category: e.category, kind: e.kind, limit: limits[e.category] ?? 0 })));
-      setEditing(false);
+      await budgetApi.save(accountId, month, income,
+        cats.map(c => ({ category: c, kind: draft[c].kind, limit: draft[c].limit })));
       onSaved();
-    } finally { setSaving(false); }
+    } catch (e) { fail(e); } finally { setSaving(false); }
   };
 
-  const autoAllocate = async () => {
-    const { envelopes } = await budgetApi.autoAllocate(month, income);
-    setLimits(Object.fromEntries(envelopes.map(e => [e.category, e.limit])));
-    setEditing(true);
+  const addCategory = () => {
+    const name = newCat.trim();
+    if (!name || name in draft) return;
+    setDraft(d => ({ ...d, [name]: { kind: 'flexible', limit: 0 } }));
+    setNewCat('');
   };
+
+  if (cats.length === 0 && !editing) {
+    return (
+      <section className="bgt-section" aria-labelledby="alloc-h">
+        <div className="bgt-empty">
+          <h3 id="alloc-h">No budget for {monthLabel(month)} yet</h3>
+          <p>Build a starting plan from this account's earlier statements, then adjust any number.</p>
+          <button className="bgt-btn bgt-btn--primary" onClick={autoFill}>Build from statements</button>
+          <button className="bgt-btn" style={{ marginLeft: '.5rem' }} onClick={() => setEditing(true)}>Start from scratch</button>
+          {error && <p className="auth-error" role="alert" style={{ marginTop: '.75rem' }}>{error}</p>}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="bgt-section" aria-labelledby="alloc-h">
       <div className="bgt-section__head">
         <div>
           <h2 id="alloc-h">Envelopes</h2>
-          <p>Every rand gets a job. The tick shows where you should be by today.</p>
+          <p>Every rand gets a job. The tick shows where you should be by now.</p>
         </div>
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           {editing ? (
             <>
-              <button className="bgt-btn" onClick={autoAllocate}>Auto-fill from history</button>
-              <button className="bgt-btn" onClick={() => setEditing(false)}>Cancel</button>
+              <button className="bgt-btn" onClick={autoFill}>Auto-fill from history</button>
+              <button className="bgt-btn" onClick={() => { setEditing(false); setDraft(fromBudget()); setIncome(budget.income); }}>Cancel</button>
               <button className="bgt-btn bgt-btn--primary" disabled={saving || unassigned < 0} onClick={save}>
                 {saving ? 'Saving…' : 'Save plan'}
               </button>
@@ -132,9 +241,9 @@ export function AllocationPlanner({ month, budget, onSaved }:
       </div>
 
       <div className="bgt-alloc" role="img" aria-label="Income allocation">
-        {budget.envelopes.map((e, i) => (
-          <span key={e.id} className="bgt-alloc__seg" title={e.category}
-            style={{ width: `${income ? ((limits[e.category] ?? 0) / income) * 100 : 0}%`, background: PALETTE[i % PALETTE.length] }} />
+        {cats.map((c, i) => (
+          <span key={c} className="bgt-alloc__seg" title={c}
+            style={{ width: `${income ? (draft[c].limit / income) * 100 : 0}%`, background: PALETTE[i % PALETTE.length] }} />
         ))}
         {unassigned > 0 && <span className="bgt-alloc__seg bgt-alloc__seg--free" style={{ flex: 1 }} />}
       </div>
@@ -152,13 +261,24 @@ export function AllocationPlanner({ month, budget, onSaved }:
           <b className={`tnum ${unassigned < 0 ? 'is-over' : unassigned === 0 ? 'is-ok' : ''}`}>{zar(unassigned)}</b>
         </span>
       </div>
+      {error && <p className="auth-error" role="alert" style={{ marginTop: '.75rem' }}>{error}</p>}
 
       <div style={{ marginTop: '1.25rem' }}>
-        {budget.envelopes.map(e => (
-          <EnvelopeRow key={e.id} env={e} editing={editing} limit={limits[e.category] ?? e.limit}
-            onLimit={v => setLimits(l => ({ ...l, [e.category]: v }))} />
+        {rows.map(e => (
+          <EnvelopeRow key={e.id} env={e} editing={editing} limit={draft[e.category]?.limit ?? 0}
+            onLimit={v => setDraft(d => ({ ...d, [e.category]: { ...d[e.category], limit: v } }))} />
         ))}
       </div>
+
+      {editing && (
+        <div style={{ display: 'flex', gap: '.5rem', marginTop: '1rem' }}>
+          <input className="bgt-env__limit" style={{ textAlign: 'left', maxWidth: '16rem' }}
+            placeholder="New envelope, e.g. Groceries" value={newCat}
+            onChange={e => setNewCat(e.target.value)} onKeyDown={e => e.key === 'Enter' && addCategory()}
+            aria-label="New envelope name" />
+          <button className="bgt-btn" onClick={addCategory}>Add envelope</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -181,12 +301,17 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
   const bandPath = band.length
     ? `M${band.map(p => `${x(p.day)},${y(p.high!)}`).join(' L')} L${[...band].reverse().map(p => `${x(p.day)},${y(p.low!)}`).join(' L')} Z`
     : '';
+
   const over = forecast.overBy > 0;
+  const closed = budget.day >= budget.daysInMonth;
 
   return (
     <section className="bgt-section bgt-forecast" aria-labelledby="fc-h">
       <div className="bgt-section__head">
-        <div><h2 id="fc-h">Spending forecast</h2><p>Month-end projection based on your recent pace.</p></div>
+        <div>
+          <h2 id="fc-h">Spending forecast</h2>
+          <p>{closed ? 'How the month played out.' : 'Month-end projection based on your recent pace.'}</p>
+        </div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
         aria-label={`Projected month-end spend ${zar(forecast.projectedTotal)} against budget ${zar(forecast.totalLimit)}`}>
@@ -197,16 +322,19 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
         <path className="projected" d={line('projected')} />
       </svg>
       <p className="bgt-forecast__verdict tnum">
-        You're on course to spend <b>{zar(forecast.projectedTotal)}</b> this month,{' '}
+        {closed ? 'You spent' : "You're on course to spend"} <b>{zar(forecast.projectedTotal)}</b>
+        {closed ? '' : ' this month'},{' '}
         <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
           {zar(Math.abs(forecast.overBy))} {over ? 'over' : 'under'}
-        </b>{' '}your {zar(forecast.totalLimit)} budget.
+        </b>{' '}
+        your {zar(forecast.totalLimit)} budget.
       </p>
     </section>
   );
 }
 
-export function Simulator({ month, budget }: { month: string; budget: BudgetView }) {
+export function Simulator({ accountId, month, budget }:
+  { accountId: string; month: string; budget: BudgetView }) {
   const flexible = budget.envelopes.filter(e => e.kind === 'flexible');
   const [cuts, setCuts] = useState<Record<string, number>>({});
   const [result, setResult] = useState<SimResult | null>(null);
@@ -215,10 +343,19 @@ export function Simulator({ month, budget }: { month: string; budget: BudgetView
     const changes = Object.entries(cuts).filter(([, v]) => v > 0).map(([category, cutPct]) => ({ category, cutPct }));
     if (!changes.length) { setResult(null); return; }
     const t = setTimeout(() => {
-      budgetApi.simulate(month, changes).then(setResult).catch(() => setResult(null));
+      budgetApi.simulate(accountId, month, changes).then(setResult).catch(() => setResult(null));
     }, 250);
     return () => clearTimeout(t);
-  }, [cuts, month]);
+  }, [cuts, accountId, month]);
+
+  if (budget.day >= budget.daysInMonth) {
+    return (
+      <section className="bgt-panel" aria-labelledby="sim-h">
+        <h3 id="sim-h">What if…</h3>
+        <p>This month is already over, so there's nothing left to change. Pick the current or a future month to simulate.</p>
+      </section>
+    );
+  }
 
   return (
     <section className="bgt-panel" aria-labelledby="sim-h">
@@ -245,15 +382,15 @@ export function Simulator({ month, budget }: { month: string; budget: BudgetView
   );
 }
 
-export function Suggestions({ month, items, onApplied }:
-  { month: string; items: Suggestion[]; onApplied: () => void }) {
+export function Suggestions({ accountId, month, items, onApplied }:
+  { accountId: string; month: string; items: Suggestion[]; onApplied: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
 
   const apply = async (s: Suggestion) => {
     if (s.type !== 'move_funds' || !s.from || !s.to || !s.amount) return;
     setBusy(s.id);
     try {
-      await budgetApi.moveFunds(month, { from: s.from, to: s.to, amount: s.amount, reason: 'Accepted suggestion' });
+      await budgetApi.moveFunds(accountId, month, { from: s.from, to: s.to, amount: s.amount, reason: 'Accepted suggestion' });
       onApplied();
     } finally { setBusy(null); }
   };
@@ -280,15 +417,17 @@ export function Suggestions({ month, items, onApplied }:
   );
 }
 
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const MONTH_SHORT = MONTH_NAMES.map(m => m.slice(0, 3));
-
-const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
-export const shiftMonth = (k: string, delta: number) => {
-  const [y, m] = k.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return monthKey(d.getFullYear(), d.getMonth() + 1);
-};
+export function AccountSelect({ accounts, value, onChange }:
+  { accounts: BudgetAccount[]; value: string | null; onChange: (id: string) => void }) {
+  return (
+    <label className="bgt-account">
+      <span>Account</span>
+      <select value={value ?? ''} onChange={e => onChange(e.target.value)}>
+        {accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.bank} ••{a.number}</option>)}
+      </select>
+    </label>
+  );
+}
 
 const Chevron = ({ dir }: { dir: 'left' | 'right' | 'down' }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
@@ -297,8 +436,8 @@ const Chevron = ({ dir }: { dir: 'left' | 'right' | 'down' }) => (
   </svg>
 );
 
-export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead = 12 }:
-  { value: string; onChange: (key: string) => void; minKey?: string; monthsAhead?: number }) {
+export function MonthPicker({ value, onChange, minKey, maxKey, dataMonths = [] }:
+  { value: string; onChange: (key: string) => void; minKey: string; maxKey: string; dataMonths?: string[] }) {
   const [open, setOpen] = useState(false);
   const [vy, vm] = value.split('-').map(Number);
   const [year, setYear] = useState(vy);
@@ -306,7 +445,6 @@ export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead =
 
   const now = new Date();
   const currentKey = monthKey(now.getFullYear(), now.getMonth() + 1);
-  const maxKey = shiftMonth(currentKey, monthsAhead);   
   const minYear = Number(minKey.slice(0, 4));
   const maxYear = Number(maxKey.slice(0, 4));
 
@@ -322,6 +460,7 @@ export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead =
   }, [open]);
 
   const pick = (k: string) => { onChange(k); setOpen(false); };
+  const latestData = dataMonths[dataMonths.length - 1];
 
   return (
     <div className="bgt-picker" ref={rootRef}>
@@ -358,7 +497,7 @@ export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead =
               const k = monthKey(year, i + 1);
               return (
                 <button key={k} disabled={k < minKey || k > maxKey}
-                  className={`bgt-picker__month${k === value ? ' is-selected' : ''}${k === currentKey ? ' is-current' : ''}`}
+                  className={`bgt-picker__month${k === value ? ' is-selected' : ''}${k === currentKey ? ' is-current' : ''}${dataMonths.includes(k) ? ' has-data' : ''}`}
                   aria-label={`${MONTH_NAMES[i]} ${year}`} aria-pressed={k === value} onClick={() => pick(k)}>
                   {label}
                 </button>
@@ -367,9 +506,13 @@ export function MonthPicker({ value, onChange, minKey = '2023-01', monthsAhead =
           </div>
 
           <div className="bgt-picker__foot">
-            <button className="bgt-link-btn" disabled={value === currentKey} onClick={() => pick(currentKey)}>
-              Jump to this month
-            </button>
+            <span className="bgt-picker__legend"><i /> Has statement data</span>
+            <div style={{ display: 'flex', gap: '1rem' }}>
+              <button className="bgt-link-btn" disabled={value === currentKey} onClick={() => pick(currentKey)}>This month</button>
+              {latestData && (
+                <button className="bgt-link-btn" disabled={value === latestData} onClick={() => pick(latestData)}>Latest statement</button>
+              )}
+            </div>
           </div>
         </div>
       )}

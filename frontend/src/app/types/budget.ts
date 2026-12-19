@@ -24,6 +24,19 @@ export interface BudgetView {
   day: number;
   daysInMonth: number;
   envelopes: Envelope[];
+  txCount: number;
+  unclassifiedCount: number;
+  dataAsOf: string | null; 
+  isStale: boolean;        
+}
+
+export interface BudgetAccount {
+  id: string;
+  name: string;
+  bank: string;
+  number: string;   
+  currency: string;
+  months: string[]; 
 }
 
 export interface EnvelopeInput { category: string; kind: EnvelopeKind; limit: number }
