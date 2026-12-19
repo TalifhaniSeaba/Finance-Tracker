@@ -1,11 +1,9 @@
 import { supabase } from '../src/config/supabase';
 
 
-
-
 export type EnvelopeStatus = 'on_track' | 'watch' | 'at_risk' | 'over';
 export type EnvelopeKind = 'fixed' | 'flexible';
-export interface MonthInfo { daysInMonth: number; day: number; daysLeft: number }
+export interface MonthInfo { daysInMonth: number; day: number; daysLeft: number; startDay: number }
 export interface EnvelopeInput { category: string; kind: EnvelopeKind; limit: number; spent: number }
 export interface SimChange { category: string; cutPct: number }
 
@@ -14,14 +12,21 @@ const keyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 const offsetMonth = (month: string, delta: number) =>
   keyOf(new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + delta, 1));
 
-export function monthInfo(month: string, today = new Date()): MonthInfo {
+export function monthInfo(month: string, today = new Date(), startDay = 1): MonthInfo {
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
   const cur = new Date(today.getFullYear(), today.getMonth(), 1).getTime();
   const target = new Date(y, m - 1, 1).getTime();
   const day = target < cur ? daysInMonth : target === cur ? today.getDate() : 0;
-  return { daysInMonth, day, daysLeft: daysInMonth - day };
+  return {
+    daysInMonth,
+    day,
+    daysLeft: daysInMonth - day,
+    startDay: Math.min(Math.max(1, startDay), Math.max(1, day)),
+  };
 }
+
+const coveredDays = (i: MonthInfo) => (i.day > 0 ? i.day - i.startDay + 1 : 0);
 
 function statusFor(projected: number, limit: number, spent: number, kind: EnvelopeKind): EnvelopeStatus {
   if (spent > limit) return 'over';
@@ -33,9 +38,10 @@ function statusFor(projected: number, limit: number, spent: number, kind: Envelo
 
 export function computePacing(env: EnvelopeInput, info: MonthInfo) {
   const { limit, spent, kind } = env;
-  const { day, daysInMonth, daysLeft } = info;
-  const expectedByNow = kind === 'fixed' ? limit : (limit * day) / daysInMonth;
-  const projected = kind === 'fixed' ? Math.max(spent, limit) : day > 0 ? (spent / day) * daysInMonth : 0;
+  const { daysInMonth, daysLeft } = info;
+  const covered = coveredDays(info);
+  const expectedByNow = kind === 'fixed' ? limit : (limit * covered) / daysInMonth;
+  const projected = kind === 'fixed' ? Math.max(spent, limit) : covered > 0 ? (spent / covered) * daysInMonth : 0;
   const remaining = limit - spent;
   const dailySafe = daysLeft > 0 ? Math.max(0, remaining) / daysLeft : 0;
   return {
@@ -52,19 +58,21 @@ export function buildForecast(args: {
   dailyActual: number[]; trailingDailyAvg: number; fixedRemaining: number; totalLimit: number; info: MonthInfo;
 }) {
   const { dailyActual, trailingDailyAvg, fixedRemaining, totalLimit, info } = args;
-  const { day, daysInMonth, daysLeft } = info;
+  const { day, daysInMonth, daysLeft, startDay } = info;
 
-  const mtdTotal = dailyActual.reduce((a, b) => a + b, 0);
-  const mtdRate = day > 0 ? mtdTotal / day : trailingDailyAvg;
-  const w = day / daysInMonth; // trust the current month more as it progresses
+  const covered = dailyActual.slice(startDay - 1, day);
+  const n = covered.length;
+  const mtdTotal = covered.reduce((a, b) => a + b, 0);
+  const mtdRate = n > 0 ? mtdTotal / n : trailingDailyAvg;
+  const w = n / daysInMonth; 
   const rate = mtdRate * (0.4 + 0.6 * w) + trailingDailyAvg * (0.6 - 0.6 * w);
 
-  const mean = day ? mtdTotal / day : 0;
-  const sd = day > 1 ? Math.sqrt(dailyActual.reduce((s, v) => s + (v - mean) ** 2, 0) / (day - 1)) : 0;
+  const mean = n ? mtdTotal / n : 0;
+  const sd = n > 1 ? Math.sqrt(covered.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1)) : 0;
 
   const series: { day: number; actual?: number; projected?: number; low?: number; high?: number }[] = [];
   let cum = 0;
-  for (let d = 1; d <= day; d++) {
+  for (let d = startDay; d <= day; d++) {
     cum += dailyActual[d - 1] ?? 0;
     series.push({ day: d, actual: r2(cum) });
   }
@@ -80,18 +88,33 @@ export function buildForecast(args: {
 
 export function simulate(envs: EnvelopeInput[], changes: SimChange[], info: MonthInfo) {
   const cutBy = new Map(changes.map(c => [c.category, c.cutPct / 100]));
+  const replay = info.daysLeft === 0;
+  const covered = coveredDays(info);
   let before = 0;
   let after = 0;
+
   const perCategory = envs.map(e => {
-    const b = computePacing(e, info).projected;
+    const b = replay ? e.spent : computePacing(e, info).projected;
     const cut = e.kind === 'flexible' ? cutBy.get(e.category) ?? 0 : 0;
-    const rate = info.day > 0 ? e.spent / info.day : 0;
-    const a = e.kind === 'fixed' ? b : e.spent + rate * (1 - cut) * info.daysLeft;
+    const rate = covered > 0 ? e.spent / covered : 0;
+    const a = e.kind === 'fixed' ? b : replay ? e.spent * (1 - cut) : e.spent + rate * (1 - cut) * info.daysLeft;
     before += b;
     after += a;
-    return { category: e.category, before: r2(b), after: r2(a), status: statusFor(a, e.limit, e.spent, e.kind) };
+    return {
+      category: e.category,
+      before: r2(b),
+      after: r2(a),
+      status: statusFor(a, e.limit, replay ? a : e.spent, e.kind),
+    };
   });
-  return { projectedTotalBefore: r2(before), projectedTotalAfter: r2(after), saved: r2(before - after), perCategory };
+
+  return {
+    mode: (replay ? 'replay' : 'forward') as 'forward' | 'replay',
+    projectedTotalBefore: r2(before),
+    projectedTotalAfter: r2(after),
+    saved: r2(before - after),
+    perCategory,
+  };
 }
 
 export function autoAllocate(
@@ -137,7 +160,6 @@ export function buildSuggestions(
   return out;
 }
 
-
 async function assertAccount(userId: string, accountId: string) {
   const { data, error } = await supabase
     .from('bank_accounts').select('id').eq('id', accountId).eq('user_id', userId).maybeSingle();
@@ -157,7 +179,7 @@ async function getBudgetRow(userId: string, accountId: string, month: string) {
 
 async function txForMonth(userId: string, accountId: string, month: string, kind: 'expense' | 'income') {
   const next = offsetMonth(month, 1);
-  const PAGE = 1000; 
+  const PAGE = 1000; // Supabase returns at most 1000 rows per request
   const rows: { date: string; amount: number; category: string }[] = [];
 
   for (let from = 0; ; from += PAGE) {
@@ -165,7 +187,7 @@ async function txForMonth(userId: string, accountId: string, month: string, kind
       .from('transactions')
       .select('transaction_date, amount, category')
       .eq('user_id', userId).eq('account_id', accountId)
-      .eq('transaction_type', kind) 
+      .eq('transaction_type', kind) // transfers and unclassified rows are never counted
       .gte('transaction_date', `${month}-01`).lt('transaction_date', `${next}-01`)
       .order('transaction_date', { ascending: true }).order('id', { ascending: true })
       .range(from, from + PAGE - 1);
@@ -173,7 +195,7 @@ async function txForMonth(userId: string, accountId: string, month: string, kind
     for (const t of data ?? []) {
       rows.push({
         date: String(t.transaction_date).slice(0, 10),
-        amount: Math.abs(Number(t.amount)), 
+        amount: Math.abs(Number(t.amount)), // works whether expenses are stored as + or -
         category: (t.category as string)?.trim() || 'Other',
       });
     }
@@ -183,28 +205,32 @@ async function txForMonth(userId: string, accountId: string, month: string, kind
 }
 const expensesForMonth = (u: string, a: string, m: string) => txForMonth(u, a, m, 'expense');
 
-async function lastTxDate(userId: string, accountId: string, month: string) {
-  const next = offsetMonth(month, 1);
-  const { data, error } = await supabase
-    .from('transactions').select('transaction_date')
-    .eq('user_id', userId).eq('account_id', accountId)
-    .gte('transaction_date', `${month}-01`).lt('transaction_date', `${next}-01`)
-    .order('transaction_date', { ascending: false }).limit(1);
+async function edgeDate(userId: string, accountId: string, ascending: boolean, month?: string) {
+  let query = supabase
+    .from('transactions')
+    .select('transaction_date')
+    .eq('user_id', userId)
+    .eq('account_id', accountId);
+  if (month) {
+    query = query.gte('transaction_date', `${month}-01`).lt('transaction_date', `${offsetMonth(month, 1)}-01`);
+  }
+  const { data, error } = await query.order('transaction_date', { ascending }).limit(1);
   if (error) throw error;
   return data?.[0] ? String(data[0].transaction_date).slice(0, 10) : null;
 }
 
 async function resolveInfo(userId: string, accountId: string, month: string) {
   const today = new Date();
-  const last = await lastTxDate(userId, accountId, month);
-  let asOf = today;
-  let isStale = false;
-  if (keyOf(today) === month && last) {
-    const lastDate = new Date(`${last}T00:00:00`);
-    if (lastDate < today) asOf = lastDate;
-    isStale = (today.getTime() - lastDate.getTime()) / 86_400_000 > 3;
-  }
-  return { info: monthInfo(month, asOf), last, isStale };
+  const [first, last, earliest] = await Promise.all([
+    edgeDate(userId, accountId, true, month),
+    edgeDate(userId, accountId, false, month),
+    edgeDate(userId, accountId, true),
+  ]);
+  const asOf = last ? new Date(`${last}T00:00:00`) : today;
+  
+  const startDay = first && first === earliest ? Number(first.slice(8, 10)) : 1;
+  const isStale = last !== null && keyOf(today) === month && (today.getTime() - asOf.getTime()) / 86_400_000 > 3;
+  return { info: monthInfo(month, asOf, startDay), first, last, isStale };
 }
 
 async function monthsByAccount(userId: string) {
@@ -250,15 +276,15 @@ async function buildView(userId: string, accountId: string, month: string) {
     month, income, assigned, unassigned: income - assigned,
     totalSpent: r2(envelopes.reduce((s, e) => s + e.spent, 0)),
     safeToSpendToday: info.daysLeft > 0 ? r2(flexLeft / info.daysLeft) : 0,
-    day: info.day, daysInMonth: info.daysInMonth, envelopes,
+    day: info.day, daysInMonth: info.daysInMonth, startDay: info.startDay, envelopes,
     txCount: txs.length, unclassifiedCount: unclassified.count ?? 0,
-    dataAsOf: ctx.last, isStale: ctx.isStale,
+    dataFrom: ctx.first, dataAsOf: ctx.last, isStale: ctx.isStale,
   };
 }
 
 export async function listDataMonths(userId: string) {
   const map = await monthsByAccount(userId);
-  return Object.fromEntries(map) as Record<string, string[]>; // { accountId: ['2026-09', ...] }
+  return Object.fromEntries(map) as Record<string, string[]>; 
 }
 
 export async function getBudgetView(userId: string, accountId: string, month: string) {
@@ -279,6 +305,7 @@ export async function saveBudget(
     .select('id').single();
   if (error) throw error;
 
+  
   const keep = envelopes.map(e => e.category);
   const del = supabase.from('budget_envelopes').delete().eq('budget_id', b.id);
   const { error: eDel } = keep.length
@@ -311,7 +338,12 @@ export async function getForecast(userId: string, accountId: string, month: stri
     if (d >= 1 && d <= info.day) dailyActual[d - 1] += t.amount;
   });
 
-  const trailingDailyAvg = prevTx.reduce((s, t) => s + t.amount, 0) / monthInfo(prevKey).daysInMonth;
+  const covered = dailyActual.slice(info.startDay - 1);
+  const ownRate = covered.length ? covered.reduce((a, b) => a + b, 0) / covered.length : 0;
+  const trailingDailyAvg = prevTx.length
+    ? prevTx.reduce((s, t) => s + t.amount, 0) / monthInfo(prevKey).daysInMonth
+    : ownRate;
+
   const fixedRemaining = view.envelopes
     .filter(e => e.kind === 'fixed').reduce((s, e) => s + Math.max(0, e.limit - e.spent), 0);
 
@@ -321,7 +353,9 @@ export async function getForecast(userId: string, accountId: string, month: stri
 export async function runSimulation(userId: string, accountId: string, month: string, changes: SimChange[]) {
   await assertAccount(userId, accountId);
   const view = await buildView(userId, accountId, month);
-  const info: MonthInfo = { daysInMonth: view.daysInMonth, day: view.day, daysLeft: view.daysInMonth - view.day };
+  const info: MonthInfo = {
+    daysInMonth: view.daysInMonth, day: view.day, daysLeft: view.daysInMonth - view.day, startDay: view.startDay,
+  };
   return simulate(
     view.envelopes.map(e => ({ category: e.category, kind: e.kind, limit: e.limit, spent: e.spent })),
     changes, info,
@@ -348,7 +382,7 @@ export async function suggestAllocation(userId: string, accountId: string, month
     incomeAvg += (await txForMonth(userId, accountId, m, 'income')).reduce((s, t) => s + t.amount, 0) / sources.length;
   }
 
-  const FIXED = new Set(['Housing', 'Rent', 'Subscriptions', 'Insurance']); 
+  const FIXED = new Set(['Housing', 'Rent', 'Subscriptions', 'Insurance']); // match your classifier's category names
   const history = [...totals].map(([category, avg]) => ({
     category, avg, kind: (FIXED.has(category) ? 'fixed' : 'flexible') as EnvelopeKind,
   }));

@@ -21,11 +21,13 @@ export interface BudgetView {
   unassigned: number;
   totalSpent: number;
   safeToSpendToday: number;
-  day: number;
+  day: number;             
   daysInMonth: number;
+  startDay: number;        
   envelopes: Envelope[];
   txCount: number;
   unclassifiedCount: number;
+  dataFrom: string | null; 
   dataAsOf: string | null; 
   isStale: boolean;        
 }
@@ -46,7 +48,8 @@ export interface Forecast { series: ForecastPoint[]; projectedTotal: number; tot
 
 export interface SimChange { category: string; cutPct: number }
 export interface SimResult {
-  projectedTotalBefore: number;
+  mode: 'forward' | 'replay'; 
+    projectedTotalBefore: number;
   projectedTotalAfter: number;
   saved: number;
   perCategory: { category: string; before: number; after: number; status: EnvelopeStatus }[];

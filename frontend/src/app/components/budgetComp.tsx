@@ -34,6 +34,7 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
   const daysLeft = budget.daysInMonth - budget.day;
   const closed = daysLeft === 0;
   const left = budget.assigned - budget.totalSpent;
+  const coverage = budget.dataFrom && budget.dataAsOf ? `${shortDate(budget.dataFrom)} – ${shortDate(budget.dataAsOf)}` : null;
 
   return (
     <section className="bgt-hero" aria-label="Budget summary">
@@ -47,7 +48,7 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
         </p>
         <p className="bgt-hero__sub">
           {closed
-            ? `You spent ${zar(budget.totalSpent)} of ${zar(budget.assigned)} planned.`
+            ? `You spent ${zar(budget.totalSpent)} of ${zar(budget.assigned)} planned${coverage ? ` (statement ${coverage})` : ''}.`
             : `${zar(left)} left to spend with ${daysLeft} days to go${budget.dataAsOf ? `, based on statements up to ${shortDate(budget.dataAsOf)}` : ''}.`}
         </p>
       </div>
@@ -55,7 +56,8 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
         <div className="bgt-track" role="img"
           aria-label={`${Math.round(spentPct)}% of budget spent, ${Math.round(monthPct)}% of month elapsed`}>
           <div className="bgt-track__fill" style={{ width: `${spentPct}%` }} />
-          <div className="bgt-track__tick" data-label="Today" style={{ left: `${monthPct}%` }} />
+          <div className="bgt-track__tick" data-label={budget.dataAsOf ? shortDate(budget.dataAsOf) : 'Today'}
+            style={{ left: `${monthPct}%` }} />
         </div>
         <div className="bgt-health">
           <span><b className="tnum">{counts.on_track ?? 0}</b>on track</span>
@@ -70,7 +72,7 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
 export function DataNotice({ budget, account, month, onJump }:
   { budget: BudgetView; account: BudgetAccount; month: string; onJump: (m: string) => void }) {
   const latest = account.months[account.months.length - 1];
-    const notes: ReactNode[] = [];
+  const notes: ReactNode[] = [];
 
   if (budget.txCount === 0) {
     notes.push(
@@ -163,8 +165,7 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
     setIncome(budget.income);
     setDraft(fromBudget());
     setEditing(false);
-    
-  }, [budget]);
+     }, [budget]);
 
   const cats = Object.keys(draft);
   const assigned = cats.reduce((s, c) => s + draft[c].limit, 0);
@@ -304,19 +305,27 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
 
   const over = forecast.overBy > 0;
   const closed = budget.day >= budget.daysInMonth;
+  const asOfLabel = budget.dataAsOf ? shortDate(budget.dataAsOf) : 'Today';
 
   return (
     <section className="bgt-section bgt-forecast" aria-labelledby="fc-h">
       <div className="bgt-section__head">
         <div>
           <h2 id="fc-h">Spending forecast</h2>
-          <p>{closed ? 'How the month played out.' : 'Month-end projection based on your recent pace.'}</p>
+          <p>
+            {closed
+              ? 'How the month played out.'
+              : budget.dataAsOf
+                ? `Projected from ${shortDate(budget.dataAsOf)} using your recent pace.`
+                : 'Month-end projection based on your recent pace.'}
+          </p>
         </div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
         aria-label={`Projected month-end spend ${zar(forecast.projectedTotal)} against budget ${zar(forecast.totalLimit)}`}>
         <line className="limit" x1={P} x2={W - P} y1={y(forecast.totalLimit)} y2={y(forecast.totalLimit)} />
-        <line className="today" x1={x(budget.day || 1)} x2={x(budget.day || 1)} y1={P} y2={H - P} />
+        <line className="today" x1={x(budget.day || 1)} x2={x(budget.day || 1)} y1={P + 12} y2={H - P} />
+        <text x={x(budget.day || 1)} y={P + 8} textAnchor="middle" fontSize="9" fill="var(--foreground-muted)">{asOfLabel}</text>
         {bandPath && <path className="band" d={bandPath} />}
         <path className="actual" d={line('actual')} />
         <path className="projected" d={line('projected')} />
@@ -339,6 +348,9 @@ export function Simulator({ accountId, month, budget }:
   const [cuts, setCuts] = useState<Record<string, number>>({});
   const [result, setResult] = useState<SimResult | null>(null);
 
+  const daysLeft = budget.daysInMonth - budget.day;
+  const replay = daysLeft === 0; // the statement covers the whole month: show what you would have saved
+
   useEffect(() => {
     const changes = Object.entries(cuts).filter(([, v]) => v > 0).map(([category, cutPct]) => ({ category, cutPct }));
     if (!changes.length) { setResult(null); return; }
@@ -348,20 +360,20 @@ export function Simulator({ accountId, month, budget }:
     return () => clearTimeout(t);
   }, [cuts, accountId, month]);
 
-  if (budget.day >= budget.daysInMonth) {
-    return (
-      <section className="bgt-panel" aria-labelledby="sim-h">
-        <h3 id="sim-h">What if…</h3>
-        <p>This month is already over, so there's nothing left to change. Pick the current or a future month to simulate.</p>
-      </section>
-    );
-  }
+  const sliders = [...flexible].sort((a, b) => b.spent - a.spent).slice(0, 6);
 
   return (
     <section className="bgt-panel" aria-labelledby="sim-h">
       <h3 id="sim-h">What if…</h3>
-      <p>Cut spending for the rest of the month and see the impact. Nothing is saved.</p>
-      {flexible.slice(0, 5).map(e => (
+      <p>
+        {replay
+          ? 'This statement covers the whole month. Slide to see what you would have saved by spending less. Nothing is saved.'
+          : `Cut spending for the remaining ${daysLeft} days${budget.dataAsOf ? ` after ${shortDate(budget.dataAsOf)}` : ''} and see the impact. Nothing is saved.`}
+      </p>
+
+      {sliders.length === 0 && <p>There are no flexible envelopes to try. Add one to your plan first.</p>}
+
+      {sliders.map(e => (
         <div className="bgt-sim-row" key={e.id}>
           <header>
             <label htmlFor={`sim-${e.id}`}>{e.category}</label>
@@ -371,11 +383,12 @@ export function Simulator({ accountId, month, budget }:
             onChange={ev => setCuts(c => ({ ...c, [e.category]: Number(ev.target.value) }))} />
         </div>
       ))}
+
       {result && (
         <div className="bgt-sim-result tnum">
-          <div><span>Projected now</span><b>{zar(result.projectedTotalBefore)}</b></div>
-          <div><span>With changes</span><b>{zar(result.projectedTotalAfter)}</b></div>
-          <div><span>You'd save</span><b className="delta">{zar(result.saved)}</b></div>
+          <div><span>{replay ? 'Actually spent' : 'Projected now'}</span><b>{zar(result.projectedTotalBefore)}</b></div>
+          <div><span>{replay ? 'With cuts' : 'With changes'}</span><b>{zar(result.projectedTotalAfter)}</b></div>
+          <div><span>{replay ? "You'd have saved" : "You'd save"}</span><b className="delta">{zar(result.saved)}</b></div>
         </div>
       )}
     </section>
@@ -416,7 +429,6 @@ export function Suggestions({ accountId, month, items, onApplied }:
     </section>
   );
 }
-
 export function AccountSelect({ accounts, value, onChange }:
   { accounts: BudgetAccount[]; value: string | null; onChange: (id: string) => void }) {
   return (
