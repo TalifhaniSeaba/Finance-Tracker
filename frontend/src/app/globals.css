@@ -736,7 +736,8 @@ button:disabled {
 :where(.bgt) input:focus-visible,
 :where(.bgt) select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.bgt { width: min(100%, 80rem); margin: 0 auto; padding: clamp(1.25rem, 4vw, 3rem) clamp(1.25rem, 4vw, 3.5rem) 5rem; }
+.bgt { --chart-actual: var(--primary); width: min(100%, 80rem); margin: 0 auto; padding: clamp(1.25rem, 4vw, 3rem) clamp(1.25rem, 4vw, 3.5rem) 5rem; }
+@media (prefers-color-scheme: dark) { .bgt { --chart-actual: var(--accent-strong); } }
 
 /* header */
 .bgt-top { display: flex; align-items: end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
@@ -804,14 +805,51 @@ button:disabled {
 .bgt-badge[data-status="watch"] { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
 .bgt-badge[data-status="at_risk"], .bgt-badge[data-status="over"] { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 
-/* forecast */
-.bgt-forecast svg { width: 100%; height: 14rem; display: block; overflow: visible; }
-.bgt-forecast .actual { fill: none; stroke: var(--primary); stroke-width: 2.5; }
-.bgt-forecast .projected { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 5; }
-.bgt-forecast .band { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
-.bgt-forecast .limit { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 2 4; }
-.bgt-forecast .today { stroke: var(--foreground); stroke-width: 1; opacity: .4; }
-.bgt-forecast__verdict { margin: 1rem 0 0; font-size: .9rem; }
+/* forecast chart */
+.bgt-chart { overflow-x: auto; margin-top: .25rem; }
+.bgt-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
+.bgt-chart__inner { position: relative; min-width: 34rem; }
+.bgt-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.bgt-chart text { fill: var(--foreground-muted); font-family: var(--font-body); font-size: 10.5px; }
+.bgt-chart text.bgt-chart__marker { fill: var(--foreground); font-weight: 700; }
+.bgt-chart text.bgt-chart__limit-label { fill: var(--danger); font-weight: 700; }
+.bgt-chart text.bgt-chart__end { fill: var(--foreground); font-weight: 800; font-size: 11.5px; }
+.bgt-chart .grid { stroke: var(--ink-line); stroke-width: 1; }
+.bgt-chart .tick { stroke: var(--ink-line); stroke-width: 1; }
+.bgt-chart .actual { fill: none; stroke: var(--chart-actual); stroke-width: 2.75; stroke-linecap: round; stroke-linejoin: round; }
+.bgt-chart .projected { fill: none; stroke: var(--accent); stroke-width: 2.75; stroke-dasharray: 7 6; stroke-linecap: round; stroke-linejoin: round; }
+.bgt-chart .band { fill: color-mix(in srgb, var(--accent) 20%, transparent); }
+.bgt-chart .limit { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.bgt-chart .today { stroke: var(--foreground); stroke-width: 1; stroke-dasharray: 3 4; opacity: .45; }
+.bgt-chart .dot-actual { fill: var(--surface); stroke: var(--chart-actual); stroke-width: 2.5; }
+.bgt-chart .dot-end { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.bgt-chart .dot-hover { fill: var(--surface); stroke: var(--foreground); stroke-width: 2; }
+.bgt-chart .hover-line { stroke: var(--foreground); stroke-width: 1; opacity: .35; }
+
+.bgt-tip { position: absolute; top: .25rem; z-index: 5; min-width: 11.5rem; padding: .65rem .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); box-shadow: var(--shadow); font-size: .75rem; transform: translateX(-50%); pointer-events: none; }
+.bgt-tip.is-left { transform: none; }
+.bgt-tip.is-right { transform: translateX(-100%); }
+.bgt-tip > b { display: block; margin-bottom: .35rem; font-size: .8rem; }
+.bgt-tip__row { display: flex; align-items: center; gap: .4rem; padding: .15rem 0; }
+.bgt-tip__row b { margin-left: auto; padding-left: .75rem; }
+.bgt-tip__row--muted { color: var(--foreground-muted); }
+
+.bgt-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .75rem 0 0; padding: 0; list-style: none; color: var(--foreground-muted); font-size: .75rem; }
+.bgt-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.sw { display: inline-block; width: 1.1rem; height: .5rem; border-radius: 999px; flex: none; }
+.sw--actual { background: var(--chart-actual); height: .22rem; }
+.sw--fc { height: 0; border-top: 3px dashed var(--accent); border-radius: 0; }
+.sw--band { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.sw--limit { height: 0; border-top: 2px dotted var(--danger); border-radius: 0; }
+.sw--marker { width: 0; height: .8rem; border-left: 2px dashed var(--foreground); border-radius: 0; opacity: .6; }
+
+.bgt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .75rem; margin-top: 1.25rem; }
+.bgt-stat { display: grid; gap: .2rem; padding: .75rem .9rem; border: 1px solid var(--ink-line); border-radius: .75rem; }
+.bgt-stat span { color: var(--foreground-muted); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.bgt-stat b { font-family: var(--font-display); font-size: 1.15rem; letter-spacing: -.02em; }
+.bgt-stat--good b { color: var(--success); }
+.bgt-stat--bad b { color: var(--danger); }
+.bgt-forecast__verdict { margin: 1.25rem 0 0; font-size: .9rem; }
 
 /* rail panels (simulator, suggestions) */
 .bgt-panel { padding: 1.25rem; border-left: 3px solid var(--accent); background: var(--surface-muted); border-radius: 0 .75rem .75rem 0; }
@@ -819,6 +857,7 @@ button:disabled {
 .bgt-panel > p { margin: 0 0 1rem; color: var(--foreground-muted); font-size: .8rem; }
 .bgt-sim-row { display: grid; gap: .35rem; margin-bottom: 1rem; font-size: .8rem; }
 .bgt-sim-row header { display: flex; justify-content: space-between; font-weight: 600; }
+.bgt-sim-val em { margin-left: .5rem; color: var(--success); font-style: normal; font-size: .72rem; font-weight: 700; }
 .bgt-sim-row input[type="range"] { width: 100%; accent-color: var(--primary); }
 .bgt-sim-result { display: grid; gap: .5rem; padding-top: 1rem; border-top: 1px solid var(--ink-line); font-size: .85rem; }
 .bgt-sim-result div { display: flex; justify-content: space-between; }

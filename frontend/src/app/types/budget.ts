@@ -41,10 +41,23 @@ export interface BudgetAccount {
   months: string[]; 
 }
 
+export interface Outlook {
+  month: string;
+  daysInMonth: number;
+  series:{day:number; projected: number; low: number; high: number}[];
+  projectedTotal:number;
+  totalLimit:number;
+  overBy:number;
+  basedOn:{ from: string | null; 
+    to: string | null;
+  }
+
+}  
+
 export interface EnvelopeInput { category: string; kind: EnvelopeKind; limit: number }
 
 export interface ForecastPoint { day: number; actual?: number; projected?: number; low?: number; high?: number }
-export interface Forecast { series: ForecastPoint[]; projectedTotal: number; totalLimit: number; overBy: number }
+export interface Forecast { series: ForecastPoint[]; projectedTotal: number; totalLimit: number; overBy: number; outlook?: Outlook | null; }
 
 export interface SimChange { category: string; cutPct: number }
 export interface SimResult {

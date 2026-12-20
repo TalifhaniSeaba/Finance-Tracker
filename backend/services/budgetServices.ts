@@ -7,6 +7,16 @@ export interface MonthInfo { daysInMonth: number; day: number; daysLeft: number;
 export interface EnvelopeInput { category: string; kind: EnvelopeKind; limit: number; spent: number }
 export interface SimChange { category: string; cutPct: number }
 
+export interface Outlook {
+  month: string;        
+  daysInMonth: number;
+  series: { day: number; projected: number; low: number; high: number }[];
+  projectedTotal: number;
+  totalLimit: number;
+  overBy: number;
+  basedOn: { from: string | null; to: string | null }; 
+}
+
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const keyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const offsetMonth = (month: string, delta: number) =>
@@ -64,7 +74,7 @@ export function buildForecast(args: {
   const n = covered.length;
   const mtdTotal = covered.reduce((a, b) => a + b, 0);
   const mtdRate = n > 0 ? mtdTotal / n : trailingDailyAvg;
-  const w = n / daysInMonth; 
+  const w = n / daysInMonth;
   const rate = mtdRate * (0.4 + 0.6 * w) + trailingDailyAvg * (0.6 - 0.6 * w);
 
   const mean = n ? mtdTotal / n : 0;
@@ -83,6 +93,20 @@ export function buildForecast(args: {
     series.push({ day: day + k, projected: r2(proj), low: r2(Math.max(cum, proj - spread)), high: r2(proj + spread) });
   }
   const projectedTotal = r2(daysLeft === 0 ? cum : proj);
+  return { series, projectedTotal, totalLimit: r2(totalLimit), overBy: r2(projectedTotal - totalLimit) };
+}
+export function buildOutlook(args: {
+  dailyRate: number; dailySd: number; fixedTotal: number; totalLimit: number; daysInMonth: number;
+}) {
+  const { dailyRate, dailySd, fixedTotal, totalLimit, daysInMonth } = args;
+  const series: { day: number; projected: number; low: number; high: number }[] = [];
+  let cum = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    cum += dailyRate + (d === daysInMonth ? fixedTotal : 0);
+    const spread = dailySd * Math.sqrt(d);
+    series.push({ day: d, projected: r2(cum), low: r2(Math.max(0, cum - spread)), high: r2(cum + spread) });
+  }
+  const projectedTotal = r2(cum);
   return { series, projectedTotal, totalLimit: r2(totalLimit), overBy: r2(projectedTotal - totalLimit) };
 }
 
@@ -122,8 +146,8 @@ export function autoAllocate(
 ) {
   const fixedTotal = history.filter(h => h.kind === 'fixed').reduce((s, h) => s + h.avg, 0);
   const flexTotal = history.filter(h => h.kind === 'flexible').reduce((s, h) => s + h.avg, 0);
-  const flexBudget = Math.max(0, income - fixedTotal - income * 0.1); // keep 10% for savings
-  const scale = flexTotal > 0 ? Math.min(1, flexBudget / flexTotal) : 0; // only shrink, never inflate
+  const flexBudget = Math.max(0, income - fixedTotal - income * 0.1); 
+  const scale = flexTotal > 0 ? Math.min(1, flexBudget / flexTotal) : 0; 
   return history.map(h => ({
     category: h.category,
     kind: h.kind,
@@ -195,7 +219,7 @@ async function txForMonth(userId: string, accountId: string, month: string, kind
     for (const t of data ?? []) {
       rows.push({
         date: String(t.transaction_date).slice(0, 10),
-        amount: Math.abs(Number(t.amount)), // works whether expenses are stored as + or -
+        amount: Math.abs(Number(t.amount)), 
         category: (t.category as string)?.trim() || 'Other',
       });
     }
@@ -227,7 +251,6 @@ async function resolveInfo(userId: string, accountId: string, month: string) {
     edgeDate(userId, accountId, true),
   ]);
   const asOf = last ? new Date(`${last}T00:00:00`) : today;
-  
   const startDay = first && first === earliest ? Number(first.slice(8, 10)) : 1;
   const isStale = last !== null && keyOf(today) === month && (today.getTime() - asOf.getTime()) / 86_400_000 > 3;
   return { info: monthInfo(month, asOf, startDay), first, last, isStale };
@@ -305,7 +328,6 @@ export async function saveBudget(
     .select('id').single();
   if (error) throw error;
 
-  
   const keep = envelopes.map(e => e.category);
   const del = supabase.from('budget_envelopes').delete().eq('budget_id', b.id);
   const { error: eDel } = keep.length
@@ -347,7 +369,35 @@ export async function getForecast(userId: string, accountId: string, month: stri
   const fixedRemaining = view.envelopes
     .filter(e => e.kind === 'fixed').reduce((s, e) => s + Math.max(0, e.limit - e.spent), 0);
 
-  return buildForecast({ dailyActual, trailingDailyAvg, fixedRemaining, totalLimit: view.assigned, info });
+  const base = buildForecast({ dailyActual, trailingDailyAvg, fixedRemaining, totalLimit: view.assigned, info });
+
+  let outlook: Outlook | null = null;
+  if (info.daysLeft === 0 && txs.length > 0) {
+    const fixedCats = new Set(view.envelopes.filter(e => e.kind === 'fixed').map(e => e.category));
+    const flexible = Array.from({ length: info.day }, () => 0);
+    txs.forEach(t => {
+      if (fixedCats.has(t.category)) return; 
+      const d = Number(t.date.slice(8, 10));
+      if (d >= 1 && d <= info.day) flexible[d - 1] += t.amount;
+    });
+    const days = flexible.slice(info.startDay - 1);
+    const n = days.length;
+    const rate = n ? days.reduce((a, b) => a + b, 0) / n : 0;
+    const sd = n > 1 ? Math.sqrt(days.reduce((s, v) => s + (v - rate) ** 2, 0) / (n - 1)) : 0;
+
+    const nextMonth = offsetMonth(month, 1);
+    const nextDays = monthInfo(nextMonth).daysInMonth;
+    const fixedTotal = view.envelopes.filter(e => e.kind === 'fixed').reduce((s, e) => s + e.limit, 0);
+
+    outlook = {
+      month: nextMonth,
+      daysInMonth: nextDays,
+      ...buildOutlook({ dailyRate: rate, dailySd: sd, fixedTotal, totalLimit: view.assigned, daysInMonth: nextDays }),
+      basedOn: { from: ctx.first, to: ctx.last },
+    };
+  }
+
+  return { ...base, outlook };
 }
 
 export async function runSimulation(userId: string, accountId: string, month: string, changes: SimChange[]) {
@@ -382,7 +432,7 @@ export async function suggestAllocation(userId: string, accountId: string, month
     incomeAvg += (await txForMonth(userId, accountId, m, 'income')).reduce((s, t) => s + t.amount, 0) / sources.length;
   }
 
-  const FIXED = new Set(['Housing', 'Rent', 'Subscriptions', 'Insurance']); // match your classifier's category names
+  const FIXED = new Set(['Housing', 'Rent', 'Subscriptions', 'Insurance']); 
   const history = [...totals].map(([category, avg]) => ({
     category, avg, kind: (FIXED.has(category) ? 'fixed' : 'flexible') as EnvelopeKind,
   }));

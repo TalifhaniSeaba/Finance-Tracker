@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, ReactNode, useState, useRef } from 'react';
+import { ReactNode, useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { budgetApi } from '../services/budgetServices';
-import type { BudgetView, BudgetAccount, Envelope, Forecast, SimResult, Suggestion } from '../types/budget';
+import type { BudgetAccount, BudgetView, Envelope, Forecast, ForecastPoint, SimResult, Suggestion } from '../types/budget';
 
 
 const zar = (n: number) =>
@@ -34,7 +35,7 @@ export function BudgetHero({ budget }: { budget: BudgetView }) {
   const daysLeft = budget.daysInMonth - budget.day;
   const closed = daysLeft === 0;
   const left = budget.assigned - budget.totalSpent;
-  const coverage = budget.dataFrom && budget.dataAsOf ? `${shortDate(budget.dataFrom)} – ${shortDate(budget.dataAsOf)}` : null;
+  const coverage = budget.dataFrom && budget.dataAsOf ? `${shortDate(budget.dataFrom)} - ${shortDate(budget.dataAsOf)}` : null;
 
   return (
     <section className="bgt-hero" aria-label="Budget summary">
@@ -165,7 +166,8 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
     setIncome(budget.income);
     setDraft(fromBudget());
     setEditing(false);
-     }, [budget]);
+    
+  }, [budget]);
 
   const cats = Object.keys(draft);
   const assigned = cats.reduce((s, c) => s + draft[c].limit, 0);
@@ -284,28 +286,128 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
   );
 }
 
+const CHART = { W: 640, H: 280, L: 52, R: 16, T: 30, B: 34 } as const;
+
+function niceScale(max: number, wanted = 4) {
+  if (!(max > 0)) return { max: 1, ticks: [0, 1] };
+  const rough = max / wanted;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rough) ?? 10 * mag;
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(Math.round(v * 100) / 100);
+  return { max: top, ticks };
+}
+
+const axisZar = (n: number) => (n === 0 ? 'R0' : n >= 1000 ? `R${+(n / 1000).toFixed(1)}k` : `R${Math.round(n)}`);
+
 export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget: BudgetView }) {
-  const W = 600, H = 200, P = 8;
-  const max = Math.max(forecast.totalLimit,
-    ...forecast.series.map(p => p.high ?? p.projected ?? p.actual ?? 0)) * 1.05 || 1;
-  const x = (d: number) => P + ((d - 1) / Math.max(1, budget.daysInMonth - 1)) * (W - 2 * P);
-  const y = (v: number) => H - P - (v / max) * (H - 2 * P);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
 
-  const lastActual = [...forecast.series].reverse().find(p => p.actual !== undefined);
-  const line = (key: 'actual' | 'projected') => {
-    const pts = forecast.series.filter(p => p[key] !== undefined).map(p => ({ day: p.day, v: p[key]! }));
-    if (key === 'projected' && lastActual) pts.unshift({ day: lastActual.day, v: lastActual.actual! });
-    return pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.day)},${y(p.v)}`).join(' ');
-  };
+  const outlook = forecast.outlook ?? null;
+  const series: ForecastPoint[] = outlook ? outlook.series : forecast.series;
+  const month = outlook ? outlook.month : budget.month;
+  const dim = outlook ? outlook.daysInMonth : budget.daysInMonth;
+  const projectedTotal = outlook ? outlook.projectedTotal : forecast.projectedTotal;
+  const totalLimit = outlook ? outlook.totalLimit : forecast.totalLimit;
+  const overBy = outlook ? outlook.overBy : forecast.overBy;
+  const markerDay = outlook ? null : budget.day || 1;
+  const closed = !outlook && budget.day >= budget.daysInMonth;
+  const over = overBy > 0;
 
-  const band = forecast.series.filter(p => p.high !== undefined);
+  const { W, H, L, R, T, B } = CHART;
+  const PW = W - L - R;
+  const PH = H - T - B;
+  const [yy, mm] = month.split('-').map(Number);
+  const dayLabel = (d: number) => new Date(yy, mm - 1, d).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+  const dayLong = (d: number) => new Date(yy, mm - 1, d).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' });
+  const monthName = new Date(yy, mm - 1, 1).toLocaleDateString('en-ZA', { month: 'long' });
+
+  const peak = Math.max(totalLimit, ...series.map(p => p.high ?? p.projected ?? p.actual ?? 0));
+  const scale = niceScale(peak * 1.05);
+  const x = (d: number) => L + ((d - 1) / Math.max(1, dim - 1)) * PW;
+  const y = (v: number) => T + PH - (v / scale.max) * PH;
+  const baseY = T + PH;
+
+  const xTicks = (() => {
+    const t = [1];
+    for (let d = 8; d <= dim; d += 7) t.push(d);
+    if (dim - t[t.length - 1] >= 3) t.push(dim);
+    return t;
+  })();
+
+  const actualPts = series.filter(p => p.actual !== undefined);
+  const projPts = series.filter(p => p.projected !== undefined);
+  const lastActual = actualPts[actualPts.length - 1];
+  const toPath = (pts: { x: number; y: number }[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ');
+
+  const actualXY = actualPts.map(p => ({ x: x(p.day), y: y(p.actual!) }));
+  const projXY = [
+    ...(lastActual ? [{ x: x(lastActual.day), y: y(lastActual.actual!) }] : [{ x: x(1), y: y(0) }]),
+    ...projPts.map(p => ({ x: x(p.day), y: y(p.projected!) })),
+  ];
+  const actualPath = actualXY.length ? toPath(actualXY) : '';
+  const areaPath = actualXY.length > 1
+    ? `${actualPath} L${actualXY[actualXY.length - 1].x},${baseY} L${actualXY[0].x},${baseY} Z` : '';
+  const projPath = projPts.length ? toPath(projXY) : '';
+
+  const band = series.filter(p => p.high !== undefined && p.low !== undefined);
   const bandPath = band.length
     ? `M${band.map(p => `${x(p.day)},${y(p.high!)}`).join(' L')} L${[...band].reverse().map(p => `${x(p.day)},${y(p.low!)}`).join(' L')} Z`
     : '';
 
-  const over = forecast.overBy > 0;
-  const closed = budget.day >= budget.daysInMonth;
+  const endPoint = projPts.length ? projPts[projPts.length - 1] : lastActual;
+  const endX = endPoint ? x(endPoint.day) : null;
+  const endY = endPoint ? y((endPoint.projected ?? endPoint.actual)!) : null;
+
   const asOfLabel = budget.dataAsOf ? shortDate(budget.dataAsOf) : 'Today';
+  const markerX = markerDay !== null ? x(markerDay) : null;
+  const markerAnchor = markerX === null ? 'middle' : markerX < L + 24 ? 'start' : markerX > W - R - 24 ? 'end' : 'middle';
+
+  const byDay = new Map(series.map(p => [p.day, p]));
+  const hp = hover !== null ? byDay.get(hover) : undefined;
+  const hv = hp ? (hp.actual ?? hp.projected) : undefined;
+  const hoverPct = hover !== null ? (x(hover) / W) * 100 : 0;
+
+  const pick = (clientX: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return;
+    const xv = ((clientX - rect.left) / rect.width) * W;
+    const d = Math.min(dim, Math.max(1, Math.round(1 + ((xv - L) / PW) * (dim - 1))));
+    setHover(byDay.has(d) ? d : null);
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') { setHover(null); return; }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const dir = e.key === 'ArrowRight' ? 1 : -1;
+    let d = (hover ?? markerDay ?? 1) + dir;
+    while (d >= 1 && d <= dim && !byDay.has(d)) d += dir;
+    if (byDay.has(d)) setHover(d);
+  };
+
+  const spentSoFar = lastActual?.actual ?? 0;
+  const diff = { label: over ? 'Over by' : 'Under by', value: zar(Math.abs(overBy)), tone: over ? 'bad' : 'good' };
+  const chips = outlook
+    ? [
+        { label: `${monthName} outlook`, value: zar(projectedTotal) },
+        { label: 'Current plan', value: zar(totalLimit) },
+        diff,
+      ]
+    : closed
+      ? [{ label: 'Final spend', value: zar(projectedTotal) }, { label: 'Budget', value: zar(totalLimit) }, diff]
+      : [
+          { label: 'Spent so far', value: zar(spentSoFar) },
+          { label: 'Forecast month-end', value: zar(projectedTotal) },
+          { label: 'Budget', value: zar(totalLimit) },
+          diff,
+        ];
+
+  const coverage = outlook?.basedOn.from && outlook.basedOn.to
+    ? `${shortDate(outlook.basedOn.from)} – ${shortDate(outlook.basedOn.to)}` : null;
 
   return (
     <section className="bgt-section bgt-forecast" aria-labelledby="fc-h">
@@ -313,30 +415,140 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
         <div>
           <h2 id="fc-h">Spending forecast</h2>
           <p>
-            {closed
-              ? 'How the month played out.'
-              : budget.dataAsOf
-                ? `Projected from ${shortDate(budget.dataAsOf)} using your recent pace.`
-                : 'Month-end projection based on your recent pace.'}
+            {outlook
+              ? `${monthLabel(outlook.month)} outlook, if you keep spending at your ${coverage ?? 'recent'} pace.`
+              : closed
+                ? 'How the month played out.'
+                : budget.dataAsOf
+                  ? `Projected from ${shortDate(budget.dataAsOf)} using your recent pace.`
+                  : 'Month-end projection based on your recent pace.'}
           </p>
         </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`Projected month-end spend ${zar(forecast.projectedTotal)} against budget ${zar(forecast.totalLimit)}`}>
-        <line className="limit" x1={P} x2={W - P} y1={y(forecast.totalLimit)} y2={y(forecast.totalLimit)} />
-        <line className="today" x1={x(budget.day || 1)} x2={x(budget.day || 1)} y1={P + 12} y2={H - P} />
-        <text x={x(budget.day || 1)} y={P + 8} textAnchor="middle" fontSize="9" fill="var(--foreground-muted)">{asOfLabel}</text>
-        {bandPath && <path className="band" d={bandPath} />}
-        <path className="actual" d={line('actual')} />
-        <path className="projected" d={line('projected')} />
-      </svg>
+
+      <div className="bgt-chart" role="group" tabIndex={0} onKeyDown={onKeyDown}
+        aria-label="Forecast chart. Use the left and right arrow keys to inspect each day.">
+        <div className="bgt-chart__inner">
+          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img"
+            aria-label={`Projected month-end spend ${zar(projectedTotal)} against budget ${zar(totalLimit)}`}>
+            <defs>
+              <linearGradient id={`${uid}-area`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" style={{ stopColor: 'var(--chart-actual)', stopOpacity: 0.28 }} />
+                <stop offset="100%" style={{ stopColor: 'var(--chart-actual)', stopOpacity: 0 }} />
+              </linearGradient>
+            </defs>
+
+            {markerX !== null && (
+              <text className="bgt-chart__marker" x={markerX} y={T - 12} textAnchor={markerAnchor}>{asOfLabel}</text>
+            )}
+
+            {scale.ticks.map(t => (
+              <g key={`y${t}`}>
+                <line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} />
+                <text className="bgt-chart__ytick" x={L - 8} y={y(t) + 3.5} textAnchor="end">{axisZar(t)}</text>
+              </g>
+            ))}
+            {xTicks.map(d => (
+              <g key={`x${d}`}>
+                <line className="tick" x1={x(d)} x2={x(d)} y1={baseY} y2={baseY + 4} />
+                <text className="bgt-chart__xtick" x={x(d)} y={H - 12} textAnchor="middle">{dayLabel(d)}</text>
+              </g>
+            ))}
+
+            <line className="limit" x1={L} x2={W - R} y1={y(totalLimit)} y2={y(totalLimit)} />
+            <text className="bgt-chart__limit-label" x={L + 6} y={y(totalLimit) - 6}>
+              {outlook ? 'Plan' : 'Budget'} {zar(totalLimit)}
+            </text>
+
+            {markerX !== null && <line className="today" x1={markerX} x2={markerX} y1={T - 4} y2={baseY} />}
+
+            {bandPath && <path className="band" d={bandPath} />}
+            {areaPath && <path className="area" d={areaPath} style={{ fill: `url(#${uid}-area)` }} />}
+            {actualPath && <path className="actual" d={actualPath} />}
+            {projPath && <path className="projected" d={projPath} />}
+
+            {lastActual && !outlook && (
+              <circle className="dot-actual" cx={x(lastActual.day)} cy={y(lastActual.actual!)} r="4.5" />
+            )}
+            {endX !== null && endY !== null && (projPts.length > 0 || closed) && (
+              <>
+                <circle className="dot-end" cx={endX} cy={endY} r="5" />
+                <text className="bgt-chart__end" x={endX - 9} y={Math.max(T + 10, endY - 10)} textAnchor="end">
+                  {zar(projectedTotal)}
+                </text>
+              </>
+            )}
+
+            {hover !== null && hv !== undefined && (
+              <>
+                <line className="hover-line" x1={x(hover)} x2={x(hover)} y1={T} y2={baseY} />
+                <circle className="dot-hover" cx={x(hover)} cy={y(hv)} r="4.5" />
+              </>
+            )}
+
+            <rect x={L} y={T} width={PW} height={PH} fill="transparent"
+              onMouseMove={e => pick(e.clientX)} onMouseLeave={() => setHover(null)}
+              onTouchStart={e => pick(e.touches[0].clientX)} onTouchMove={e => pick(e.touches[0].clientX)} />
+          </svg>
+
+          {hover !== null && hp && hv !== undefined && (
+            <div className={`bgt-tip${hoverPct < 22 ? ' is-left' : hoverPct > 78 ? ' is-right' : ''}`}
+              style={{ left: `${hoverPct}%` }} aria-live="polite">
+              <b>{dayLong(hover)}</b>
+              {hp.actual !== undefined ? (
+                <div className="bgt-tip__row"><i className="sw sw--actual" aria-hidden /> Spent so far <b>{zar(hp.actual)}</b></div>
+              ) : (
+                <>
+                  <div className="bgt-tip__row"><i className="sw sw--fc" aria-hidden /> Forecast <b>{zar(hp.projected!)}</b></div>
+                  {hp.low !== undefined && hp.high !== undefined && (
+                    <div className="bgt-tip__row bgt-tip__row--muted">Likely range <b>{zar(hp.low)} – {zar(hp.high)}</b></div>
+                  )}
+                </>
+              )}
+              <div className="bgt-tip__row bgt-tip__row--muted">
+                {zar(Math.abs(hv - totalLimit))} {hv > totalLimit ? 'over' : 'under'} {outlook ? 'plan' : 'budget'}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ul className="bgt-legend" aria-label="Chart legend">
+        {!outlook && <li><i className="sw sw--actual" aria-hidden /> Spent</li>}
+        {!closed && <li><i className="sw sw--fc" aria-hidden /> Forecast</li>}
+        {!closed && bandPath && <li><i className="sw sw--band" aria-hidden /> Likely range</li>}
+        <li><i className="sw sw--limit" aria-hidden /> {outlook ? 'Plan' : 'Budget'}</li>
+        {!outlook && <li><i className="sw sw--marker" aria-hidden /> {budget.dataAsOf ? 'Statement end' : 'Today'}</li>}
+      </ul>
+
+      <div className="bgt-stats">
+        {chips.map(c => (
+          <div className={`bgt-stat${'tone' in c ? ` bgt-stat--${c.tone}` : ''}`} key={c.label}>
+            <span>{c.label}</span>
+            <b className="tnum">{c.value}</b>
+          </div>
+        ))}
+      </div>
+
       <p className="bgt-forecast__verdict tnum">
-        {closed ? 'You spent' : "You're on course to spend"} <b>{zar(forecast.projectedTotal)}</b>
-        {closed ? '' : ' this month'},{' '}
-        <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
-          {zar(Math.abs(forecast.overBy))} {over ? 'over' : 'under'}
-        </b>{' '}
-        your {zar(forecast.totalLimit)} budget.
+        {outlook ? (
+          <>
+            At this pace you'd spend <b>{zar(projectedTotal)}</b> in {monthName},{' '}
+            <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
+              {zar(Math.abs(overBy))} {over ? 'over' : 'under'}
+            </b>{' '}
+            your current {zar(totalLimit)} plan.
+          </>
+        ) : (
+          <>
+            {closed ? 'You spent' : "You're on course to spend"} <b>{zar(projectedTotal)}</b>
+            {closed ? '' : ' this month'},{' '}
+            <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
+              {zar(Math.abs(overBy))} {over ? 'over' : 'under'}
+            </b>{' '}
+            your {zar(totalLimit)} budget.
+          </>
+        )}
       </p>
     </section>
   );
@@ -349,8 +561,7 @@ export function Simulator({ accountId, month, budget }:
   const [result, setResult] = useState<SimResult | null>(null);
 
   const daysLeft = budget.daysInMonth - budget.day;
-  const replay = daysLeft === 0; // the statement covers the whole month: show what you would have saved
-
+  const replay = daysLeft === 0; 
   useEffect(() => {
     const changes = Object.entries(cuts).filter(([, v]) => v > 0).map(([category, cutPct]) => ({ category, cutPct }));
     if (!changes.length) { setResult(null); return; }
@@ -373,16 +584,23 @@ export function Simulator({ accountId, month, budget }:
 
       {sliders.length === 0 && <p>There are no flexible envelopes to try. Add one to your plan first.</p>}
 
-      {sliders.map(e => (
-        <div className="bgt-sim-row" key={e.id}>
-          <header>
-            <label htmlFor={`sim-${e.id}`}>{e.category}</label>
-            <span className="tnum">−{cuts[e.category] ?? 0}%</span>
-          </header>
-          <input id={`sim-${e.id}`} type="range" min={0} max={50} step={5} value={cuts[e.category] ?? 0}
-            onChange={ev => setCuts(c => ({ ...c, [e.category]: Number(ev.target.value) }))} />
-        </div>
-      ))}
+      {sliders.map(e => {
+        const per = result?.perCategory.find(c => c.category === e.category);
+        const delta = per ? per.before - per.after : 0;
+        return (
+          <div className="bgt-sim-row" key={e.id}>
+            <header>
+              <label htmlFor={`sim-${e.id}`}>{e.category}</label>
+              <span className="tnum bgt-sim-val">
+                - {cuts[e.category] ?? 0}%
+                {delta > 0 && <em>saves {zar(delta)}</em>}
+              </span>
+            </header>
+            <input id={`sim-${e.id}`} type="range" min={0} max={50} step={5} value={cuts[e.category] ?? 0}
+              onChange={ev => setCuts(c => ({ ...c, [e.category]: Number(ev.target.value) }))} />
+          </div>
+        );
+      })}
 
       {result && (
         <div className="bgt-sim-result tnum">
@@ -429,6 +647,7 @@ export function Suggestions({ accountId, month, items, onApplied }:
     </section>
   );
 }
+
 export function AccountSelect({ accounts, value, onChange }:
   { accounts: BudgetAccount[]; value: string | null; onChange: (id: string) => void }) {
   return (
