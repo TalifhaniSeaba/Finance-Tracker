@@ -28,7 +28,7 @@ const items: { label: string; icon: NavIcon; href?: string; disabled?: boolean }
   { label: "Transactions", icon: "arrow", href: "/transactions" },
   { label: "Analytics", icon: "chart", href: "/analytics" },
   { label: "Budgets", icon: "wallet", href: "/budget" },
-  { label: "Savings goals", icon: "target", href: "/savings-goals" },
+  { label: "Savings goals", icon: "target", href: "/savinggoals" },
   { label: "Reports", icon: "file", href: "/reports" },
 ];
 
