@@ -12,6 +12,7 @@ const currentKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
+const selectedMonthKey = (accountId: string) => `finats:selected-budget-month:${accountId}`;
 
 export default function BudgetPage() {
   const { accounts, loading: accountsLoading, error: accountsError } = useBudgetAccounts();
@@ -23,10 +24,23 @@ export default function BudgetPage() {
 
   useEffect(() => {
     if (!account) return;
-    const cur = currentKey();
-    setMonth(account.months.includes(cur) ? cur : account.months[account.months.length - 1] ?? cur);
-    
+    const timeout = window.setTimeout(() => {
+      const cur = currentKey();
+      let stored: string | null = null;
+      try { stored = window.localStorage.getItem(selectedMonthKey(account.id)); } catch { /* storage blocked */ }
+      const fallback = account.months.includes(cur) ? cur : account.months[account.months.length - 1] ?? cur;
+      const isAvailable = stored && (account.months.includes(stored) || stored >= cur);
+      setMonth(isAvailable && stored ? stored : fallback);
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [account?.id]);
+
+  const selectMonth = (next: string) => {
+    setMonth(next);
+    if (accountId) {
+      try { window.localStorage.setItem(selectedMonthKey(accountId), next); } catch { /* not remembered */ }
+    }
+  };
 
   const cur = currentKey();
   const first = account?.months[0];
@@ -52,7 +66,7 @@ export default function BudgetPage() {
             {account && month && (
               <div className="bgt-controls">
                 {accounts.length > 1 && <AccountSelect accounts={accounts} value={accountId} onChange={selectAccount} />}
-                <MonthPicker value={month} onChange={setMonth} minKey={minKey} maxKey={maxKey} dataMonths={account.months} />
+                <MonthPicker value={month} onChange={selectMonth} minKey={minKey} maxKey={maxKey} dataMonths={account.months} />
               </div>
             )}
           </header>
@@ -70,7 +84,7 @@ export default function BudgetPage() {
             <div className="bgt-skeleton" style={{ height: "18rem", marginTop: "2rem" }} />
           ) : (
             <>
-              <DataNotice budget={budget} account={account} month={month} onJump={setMonth} />
+              <DataNotice budget={budget} account={account} month={month} onJump={selectMonth} />
               <BudgetHero budget={budget} />
               <div className="bgt-layout">
                 <div>

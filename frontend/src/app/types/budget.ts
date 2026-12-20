@@ -75,4 +75,5 @@ export interface Suggestion {
   from?: string;
   to?: string;
   amount?: number;
+  category?: string;
 }

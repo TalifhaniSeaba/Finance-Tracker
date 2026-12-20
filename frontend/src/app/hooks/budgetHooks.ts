@@ -37,10 +37,13 @@ export function useSelectedAccount(accounts: BudgetAccount[]) {
 
   useEffect(() => {
     if (!accounts.length) return;
-    let stored: string | null = null;
-    try { stored = window.localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY); } catch { /* storage blocked */ }
-    const fromUrl = new URLSearchParams(window.location.search).get('account');
-    setId([fromUrl, stored].find(v => v && accounts.some(a => a.id === v)) ?? accounts[0].id);
+    const timeout = window.setTimeout(() => {
+      let stored: string | null = null;
+      try { stored = window.localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY); } catch { /* storage blocked */ }
+      const fromUrl = new URLSearchParams(window.location.search).get('account');
+      setId([fromUrl, stored].find(v => v && accounts.some(a => a.id === v)) ?? accounts[0].id);
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [accounts]);
 
   const select = useCallback((next: string) => {
@@ -81,7 +84,10 @@ export function useBudget(accountId: string | null, month: string | null) {
     }
   }, [accountId, month]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [load]);
 
   return { budget, forecast, suggestions, loading, error, reload: load };
 }

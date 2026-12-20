@@ -16,6 +16,11 @@ const monthLabel = (k: string) =>
 
 const PALETTE = ['var(--primary)', 'var(--accent)', 'var(--accent-strong)', 'var(--success)', 'var(--warning)'];
 const STATUS_TEXT = { on_track: 'On track', watch: 'Watch', at_risk: 'At risk', over: 'Over budget' } as const;
+const CATEGORY_ICONS: Record<string, string> = {
+  Housing: '⌂', Rent: '⌂', Groceries: 'G', Food: 'G', Transport: 'T',
+  Subscriptions: 'S', Insurance: 'I', Savings: 'S', Entertainment: 'E', Utilities: 'U',
+};
+const categoryIcon = (category: string) => CATEGORY_ICONS[category] ?? category.slice(0, 1).toUpperCase();
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_SHORT = MONTH_NAMES.map(m => m.slice(0, 3));
@@ -109,8 +114,9 @@ export function DataNotice({ budget, account, month, onJump }:
   );
 }
 
-function EnvelopeRow({ env, limit, editing, onLimit }:
-  { env: Envelope; limit: number; editing: boolean; onLimit: (v: number) => void }) {
+function EnvelopeRow({ env, limit, kind, editing, onLimit, onKind, onRemove }:
+  { env: Envelope; limit: number; kind: 'fixed' | 'flexible'; editing: boolean;
+    onLimit: (v: number) => void; onKind: (v: 'fixed' | 'flexible') => void; onRemove: () => void }) {
   const base = limit || 1;
   const spentPct = Math.min(100, (env.spent / base) * 100);
   const tickPct = Math.min(100, (env.expectedByNow / base) * 100);
@@ -118,7 +124,18 @@ function EnvelopeRow({ env, limit, editing, onLimit }:
   return (
     <div className="bgt-env" data-status={env.status}>
       <div className="bgt-env__name">
-        <b>{env.category}</b>
+        <b><span className="bgt-category-icon" aria-hidden="true">{categoryIcon(env.category)}</span>{env.category}</b>
+        {editing && (
+          <div className="bgt-env__edit-actions">
+            <select className="bgt-kind-select" value={kind} onChange={e => onKind(e.target.value as 'fixed' | 'flexible')}
+              aria-label={`${env.category} envelope type`}>
+              <option value="flexible">Flexible</option>
+              <option value="fixed">Fixed</option>
+            </select>
+            <button className="bgt-remove-btn" type="button" onClick={onRemove}
+              aria-label={`Remove ${env.category} envelope`}>Remove</button>
+          </div>
+        )}
         <span className="bgt-badge" data-status={env.status}>{STATUS_TEXT[env.status]}</span>
       </div>
 
@@ -163,10 +180,12 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setIncome(budget.income);
-    setDraft(fromBudget());
-    setEditing(false);
-    
+    const timeout = window.setTimeout(() => {
+      setIncome(budget.income);
+      setDraft(fromBudget());
+      setEditing(false);
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [budget]);
 
   const cats = Object.keys(draft);
@@ -209,12 +228,20 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
     setNewCat('');
   };
 
+  const removeCategory = (name: string) => {
+    setDraft(d => {
+      const next = { ...d };
+      delete next[name];
+      return next;
+    });
+  };
+
   if (cats.length === 0 && !editing) {
     return (
       <section className="bgt-section" aria-labelledby="alloc-h">
         <div className="bgt-empty">
           <h3 id="alloc-h">No budget for {monthLabel(month)} yet</h3>
-          <p>Build a starting plan from this account's earlier statements, then adjust any number.</p>
+          <p>Build a starting plan from this account&apos;s earlier statements, then adjust any number.</p>
           <button className="bgt-btn bgt-btn--primary" onClick={autoFill}>Build from statements</button>
           <button className="bgt-btn" style={{ marginLeft: '.5rem' }} onClick={() => setEditing(true)}>Start from scratch</button>
           {error && <p className="auth-error" role="alert" style={{ marginTop: '.75rem' }}>{error}</p>}
@@ -269,7 +296,10 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
       <div style={{ marginTop: '1.25rem' }}>
         {rows.map(e => (
           <EnvelopeRow key={e.id} env={e} editing={editing} limit={draft[e.category]?.limit ?? 0}
-            onLimit={v => setDraft(d => ({ ...d, [e.category]: { ...d[e.category], limit: v } }))} />
+            kind={draft[e.category]?.kind ?? e.kind}
+            onLimit={v => setDraft(d => ({ ...d, [e.category]: { ...d[e.category], limit: v } }))}
+            onKind={kind => setDraft(d => ({ ...d, [e.category]: { ...d[e.category], kind } }))}
+            onRemove={() => removeCategory(e.category)} />
         ))}
       </div>
 
@@ -533,7 +563,7 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
       <p className="bgt-forecast__verdict tnum">
         {outlook ? (
           <>
-            At this pace you'd spend <b>{zar(projectedTotal)}</b> in {monthName},{' '}
+            At this pace you&apos;d spend <b>{zar(projectedTotal)}</b> in {monthName},{' '}
             <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
               {zar(Math.abs(overBy))} {over ? 'over' : 'under'}
             </b>{' '}
@@ -541,7 +571,7 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
           </>
         ) : (
           <>
-            {closed ? 'You spent' : "You're on course to spend"} <b>{zar(projectedTotal)}</b>
+            {closed ? 'You spent' : "You’re on course to spend"} <b>{zar(projectedTotal)}</b>
             {closed ? '' : ' this month'},{' '}
             <b style={{ color: over ? 'var(--danger)' : 'var(--success)' }}>
               {zar(Math.abs(overBy))} {over ? 'over' : 'under'}
@@ -550,6 +580,14 @@ export function ForecastChart({ forecast, budget }: { forecast: Forecast; budget
           </>
         )}
       </p>
+      <details className="bgt-method">
+        <summary>How this forecast is calculated</summary>
+        <p>
+          We combine this month’s actual average daily spend with the previous month’s daily average.
+          Earlier in the month, the previous month has more weight; as more of the current month is covered,
+          current spending receives more weight. Fixed envelope amounts remaining are added to the end-of-month projection.
+        </p>
+      </details>
     </section>
   );
 }
@@ -564,7 +602,7 @@ export function Simulator({ accountId, month, budget }:
   const replay = daysLeft === 0; 
   useEffect(() => {
     const changes = Object.entries(cuts).filter(([, v]) => v > 0).map(([category, cutPct]) => ({ category, cutPct }));
-    if (!changes.length) { setResult(null); return; }
+    if (!changes.length) return;
     const t = setTimeout(() => {
       budgetApi.simulate(accountId, month, changes).then(setResult).catch(() => setResult(null));
     }, 250);
@@ -574,7 +612,7 @@ export function Simulator({ accountId, month, budget }:
   const sliders = [...flexible].sort((a, b) => b.spent - a.spent).slice(0, 6);
 
   return (
-    <section className="bgt-panel" aria-labelledby="sim-h">
+    <section className="bgt-panel" id="budget-simulator" aria-labelledby="sim-h">
       <h3 id="sim-h">What if…</h3>
       <p>
         {replay
@@ -597,7 +635,10 @@ export function Simulator({ accountId, month, budget }:
               </span>
             </header>
             <input id={`sim-${e.id}`} type="range" min={0} max={50} step={5} value={cuts[e.category] ?? 0}
-              onChange={ev => setCuts(c => ({ ...c, [e.category]: Number(ev.target.value) }))} />
+              onChange={ev => {
+                setResult(null);
+                setCuts(c => ({ ...c, [e.category]: Number(ev.target.value) }));
+              }} />
           </div>
         );
       })}
@@ -616,21 +657,30 @@ export function Simulator({ accountId, month, budget }:
 export function Suggestions({ accountId, month, items, onApplied }:
   { accountId: string; month: string; items: Suggestion[]; onApplied: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const apply = async (s: Suggestion) => {
+    setError(null);
     if (s.type !== 'move_funds' || !s.from || !s.to || !s.amount) return;
     setBusy(s.id);
     try {
       await budgetApi.moveFunds(accountId, month, { from: s.from, to: s.to, amount: s.amount, reason: 'Accepted suggestion' });
       onApplied();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to apply this adjustment.');
     } finally { setBusy(null); }
+  };
+
+  const reviewTrim = () => {
+    const simulator = document.getElementById('budget-simulator');
+    simulator?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
   return (
     <section className="bgt-panel" aria-labelledby="sg-h">
       <h3 id="sg-h">Adjustments</h3>
       <p>Small moves to keep the month on track.</p>
-      {items.length === 0 ? <p>You're all on track. Nothing to adjust.</p> : (
+      {items.length === 0 ? <p>You&apos;re all on track. Nothing to adjust.</p> : (
         <ul className="bgt-suggest">
           {items.map(s => (
             <li key={s.id}>
@@ -640,10 +690,14 @@ export function Suggestions({ accountId, month, items, onApplied }:
                   {busy === s.id ? 'Moving…' : 'Apply this move'}
                 </button>
               )}
+              {s.type === 'trim' && (
+                <button className="bgt-link-btn" onClick={reviewTrim}>Review in what-if</button>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {error && <p className="auth-error" role="alert" style={{ marginTop: '.75rem' }}>{error}</p>}
     </section>
   );
 }
@@ -679,8 +733,6 @@ export function MonthPicker({ value, onChange, minKey, maxKey, dataMonths = [] }
   const minYear = Number(minKey.slice(0, 4));
   const maxYear = Number(maxKey.slice(0, 4));
 
-  useEffect(() => { if (open) setYear(vy); }, [open, vy]);
-
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
@@ -701,7 +753,7 @@ export function MonthPicker({ value, onChange, minKey, maxKey, dataMonths = [] }
       </button>
 
       <button className="bgt-picker__trigger" aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => setOpen(o => !o)}>
+        onClick={() => { setYear(vy); setOpen(o => !o); }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <rect x="3" y="4" width="18" height="18" rx="3" /><path d="M16 2v4M8 2v4M3 10h18" />

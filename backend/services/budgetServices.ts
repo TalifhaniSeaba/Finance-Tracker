@@ -158,7 +158,7 @@ export function autoAllocate(
 export function buildSuggestions(
   rows: { category: string; kind: EnvelopeKind; limit: number; projected: number; status: EnvelopeStatus }[],
 ) {
-  const out: { id: string; type: 'move_funds' | 'trim'; message: string; from?: string; to?: string; amount?: number }[] = [];
+  const out: { id: string; type: 'move_funds' | 'trim'; message: string; from?: string; to?: string; amount?: number; category?: string }[] = [];
   const donors = rows
     .filter(r => r.kind === 'flexible' && r.status === 'on_track' && r.limit - r.projected > 50)
     .sort((a, b) => (b.limit - b.projected) - (a.limit - a.projected));
@@ -177,6 +177,9 @@ export function buildSuggestions(
     } else {
       out.push({
         id: `trim-${needy.category}`, type: 'trim',
+        to: needy.category,
+        category: needy.category,
+        amount: gap,
         message: `${needy.category} is heading for R${gap} over and no envelope has spare room. Consider cutting daily spend there.`,
       });
     }

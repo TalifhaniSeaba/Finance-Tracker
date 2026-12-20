@@ -787,6 +787,11 @@ button:disabled {
 .bgt-env:last-child { border-bottom: 0; }
 .bgt-env__name { display: grid; gap: .3rem; }
 .bgt-env__name b { font-size: .95rem; }
+.bgt-category-icon { display: inline-grid; width: 1.55rem; height: 1.55rem; margin-right: .45rem; place-items: center; border-radius: .45rem; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-strong); font-size: .72rem; vertical-align: middle; }
+.bgt-env__edit-actions { display: flex; gap: .35rem; align-items: center; }
+.bgt-kind-select { min-height: 1.8rem; padding: 0 .35rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--surface); color: var(--foreground); font-size: .72rem; }
+.bgt-remove-btn { min-height: 1.8rem; padding: 0 .35rem; border: 0; background: transparent; color: var(--danger); font-size: .72rem; font-weight: 700; }
+.bgt-remove-btn:hover { text-decoration: underline; }
 .bgt-env__bar { position: relative; height: .75rem; border-radius: 999px; background: var(--surface-muted); }
 .bgt-env__spent { height: 100%; border-radius: inherit; background: var(--success); transition: width 350ms ease; max-width: 100%; }
 .bgt-env__tick { position: absolute; top: -.3rem; bottom: -.3rem; width: 2px; background: var(--foreground); opacity: .7; }
@@ -850,6 +855,9 @@ button:disabled {
 .bgt-stat--good b { color: var(--success); }
 .bgt-stat--bad b { color: var(--danger); }
 .bgt-forecast__verdict { margin: 1.25rem 0 0; font-size: .9rem; }
+.bgt-method { margin-top: .75rem; color: var(--foreground-muted); font-size: .78rem; }
+.bgt-method summary { cursor: pointer; color: var(--primary); font-weight: 700; }
+.bgt-method p { max-width: 48rem; margin: .6rem 0 0; line-height: 1.55; }
 
 /* rail panels (simulator, suggestions) */
 .bgt-panel { padding: 1.25rem; border-left: 3px solid var(--accent); background: var(--surface-muted); border-radius: 0 .75rem .75rem 0; }

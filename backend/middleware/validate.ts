@@ -6,6 +6,6 @@ export const validate =
   (req, res, next) => {
     const r = schema.safeParse(req[part]);
     if (!r.success) return res.status(400).json({ error: 'Validation failed', details: r.error.flatten() });
-    (req as any)[part] = r.data;
+    Object.defineProperty(req, part, { value: r.data, writable: true, configurable: true });
     next();
   };
