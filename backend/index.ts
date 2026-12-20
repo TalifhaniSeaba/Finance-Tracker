@@ -7,7 +7,7 @@ import { handleBanklinkWebhook } from "./controllers/banklinkWebhookController"
 import analyticsRoutes from "./Routes/analyticsRoutes"
 import { prewarmGeminiModel } from "./services/analyticsServices"
 import http from "http";
-            
+import budgetRoutes from "./Routes/budgetRoutes";            
 import { initSocket } from "./src/socket";
 
 import { emitToUser } from "./src/socket";
@@ -40,6 +40,7 @@ app.use(express.json({ limit: "15mb" }));
 app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use('/api/budgets', budgetRoutes);
 
 
 app.get("/", (_req, res) => {

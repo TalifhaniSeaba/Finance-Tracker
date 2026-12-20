@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx services/statementParser.test.ts && tsx services/analyticsServices.test.ts",
+    "test": "tsx services/statementParser.test.ts && tsx services/analyticsServices.test.ts && tsx services/budgetServices.test.ts",
     "dev": "tsx index.ts",
     "build": "tsc --outDir dist --noEmit false",
     "start": "tsx index.ts",
@@ -26,7 +26,8 @@
     "multer": "^2.5.0",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.21.0",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
