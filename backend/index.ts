@@ -13,12 +13,16 @@ import { initSocket } from "./src/socket";
 import { emitToUser } from "./src/socket";
 import { authenticate, AuthRequest } from "./middleware/authenticate";
 
+import savingsGoalsRoutes from "./Routes/savingGoals";
+
 dotenv.config();
 void prewarmGeminiModel();
 
 const app = express();
 app.disable("x-powered-by");
 
+
+app.use("/api/savings-goals", savingsGoalsRoutes);
 
 
 app.use(cors({
