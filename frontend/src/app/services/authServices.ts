@@ -40,7 +40,7 @@ export function getCurrentUser(): Promise<{ user: CurrentUser }> {
 
 export function updateProfile(input: { first_name: string; last_name: string }): Promise<{ user: CurrentUser }> {
     return apiFetch("/api/auth/profile", {
-        method: "PATCH",
+        method: "PUT",
         body: JSON.stringify(input),
     });
 }

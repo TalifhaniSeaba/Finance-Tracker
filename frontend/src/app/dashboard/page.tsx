@@ -99,16 +99,21 @@ export default function DashboardPage() {
   const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
   const [successInfo, setSuccessInfo] = useState<SuccessInfo>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [hideBalances] = useState(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem("finats:settings") ?? "{}") as { hideBalances?: boolean };
+      return stored.hideBalances ?? false;
+    } catch { return false; }
+  });
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
 
-  // Transactions belong to the account they were loaded for, so switching accounts can never show the
-  // previous account's rows while the new ones load.
   const transactions = transactionState.accountId === selectedAccountId ? transactionState.items : [];
   const transactionsLoading = Boolean(selectedAccountId) && transactionState.accountId !== selectedAccountId;
   const transactionsFailed = transactionState.accountId === selectedAccountId && transactionState.failed;
 
   const showNotice = (text: string, kind: "success" | "error" | "info" = "success") => setNotice({ kind, text });
   const storeTransactions = (accountId: string, items: AccountTransaction[]) => setTransactionState({ accountId, items, failed: false });
+
 
   useEffect(() => {
     let active = true;
@@ -149,8 +154,6 @@ export default function DashboardPage() {
     return () => { active = false; };
   }, [selectedAccountId]);
 
-  // Only a Banklink account that is still waiting for its first sync needs polling. The old code polled every
-  // 5 seconds forever for every account that was not "connected", including finished statement imports.
   const awaitingSync = selectedAccount?.status === "awaiting_banklink";
   useEffect(() => {
     if (!selectedAccountId || !awaitingSync) return;
@@ -241,8 +244,6 @@ export default function DashboardPage() {
     event.preventDefault();
     if (!validateForm()) return;
 
-    // If anything fails after the account row is created, it is removed again. Otherwise every failed upload
-    // leaves an empty account behind in the database that the dashboard never shows.
     let createdAccountId: string | null = null;
 
     try {
@@ -356,6 +357,7 @@ export default function DashboardPage() {
 
   const currency = selectedAccount?.currency || "ZAR";
   const money = (value: number) => formatCurrency(value, currency);
+  const balanceMoney = (value: number) => hideBalances ? "••••••" : formatCurrency(value, currency);
   const balanceKnown = selectedAccount ? accountBalanceKnown(selectedAccount) : false;
   const overdrawn = balanceKnown && (selectedAccount?.balance ?? 0) < 0;
 
@@ -456,7 +458,7 @@ export default function DashboardPage() {
               <section className="dashboard-metrics" aria-label="Financial summary">
                 <MetricCard
                   title="Selected balance"
-                  value={balanceKnown ? money(selectedAccount.balance) : "—"}
+                  value={balanceKnown ? balanceMoney(selectedAccount.balance) : "—"}
                   hint={overdrawn ? "Overdrawn" : balanceKnown ? "Closing balance" : "Awaiting imported data"}
                   icon="wallet"
                   primary
@@ -522,7 +524,7 @@ export default function DashboardPage() {
                       <h3>Recent transactions</h3>
                     </div>
                   </div>
-                  <RecentTransactions transactions={recent} currency={currency} />
+                  <RecentTransactions transactions={recent} currency={currency} hideBalances={hideBalances} />
                 </article>
               </section>
             </>
@@ -557,7 +559,7 @@ export default function DashboardPage() {
                           </svg>
                         </div>
                         <div className="card-emv-chip" aria-hidden="true" />
-                        <strong>{accountBalanceKnown(account) ? formatCurrency(account.balance, account.currency) : "Awaiting sync"}</strong>
+                        <strong>{accountBalanceKnown(account) ? (hideBalances ? "••••••" : formatCurrency(account.balance, account.currency)) : "Awaiting sync"}</strong>
                         <div className="account-card__bottom">
                           <span className="card-number-display">•••• {account.number}</span>
                           <span>{account.name}</span>
@@ -590,7 +592,7 @@ export default function DashboardPage() {
                     <>
                       <div className="selected-card-detail__balance">
                         <span>Current ledger balance</span>
-                        <strong>{balanceKnown ? money(selectedAccount.balance) : "Awaiting data"}</strong>
+                        <strong>{balanceKnown ? balanceMoney(selectedAccount.balance) : "Awaiting data"}</strong>
                       </div>
                       <div className="selected-card-detail__stats">
                         <DetailRow label="Bank" value={selectedAccount.bank} />
@@ -834,7 +836,7 @@ function EmptyState({ text }: { text: string }) {
   );
 }
 
-function RecentTransactions({ transactions, currency }: { transactions: AccountTransaction[]; currency: string }) {
+function RecentTransactions({ transactions, currency, hideBalances }: { transactions: AccountTransaction[]; currency: string; hideBalances: boolean }) {
   if (!transactions.length) return <EmptyState text="Recent transactions will appear after transactions are imported." />;
 
   return (
@@ -864,7 +866,7 @@ function RecentTransactions({ transactions, currency }: { transactions: AccountT
             <div style={{ textAlign: "right" }}>
               <strong style={{ color, whiteSpace: "nowrap" }}>{sign}{formatCurrency(Math.abs(transaction.amount), rowCurrency)}</strong>
               {typeof transaction.balanceAfter === "number" && (
-                <small style={{ display: "block", color: "var(--foreground-muted)", whiteSpace: "nowrap" }}>Balance {formatCurrency(transaction.balanceAfter, rowCurrency)}</small>
+                <small style={{ display: "block", color: "var(--foreground-muted)", whiteSpace: "nowrap" }}>Balance {hideBalances ? "••••••" : formatCurrency(transaction.balanceAfter, rowCurrency)}</small>
               )}
             </div>
           </li>

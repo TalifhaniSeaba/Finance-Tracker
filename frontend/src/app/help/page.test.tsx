@@ -9,6 +9,6 @@ describe("HelpPage", () => {
     render(<HelpPage />);
     expect(screen.getByRole("heading", { name: "How can we help?" })).toBeInTheDocument();
     expect(screen.getByText("How do I connect a bank account?")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Email support" })).toHaveAttribute("href", expect.stringContaining("mailto:support@finats.app"));
+    expect(screen.getByRole("link", { name: "Email support" })).toHaveAttribute("href", expect.stringContaining("mailto:u23657350@tuks.co.za"));
   });
 });

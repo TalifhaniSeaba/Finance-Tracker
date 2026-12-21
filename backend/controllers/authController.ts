@@ -1,5 +1,11 @@
 import { Request, Response } from "express";
-import { supabase } from "../src/config/supabase";
+import { createUserSupabaseClient, supabase } from "../src/config/supabase";
+
+
+function extractBearerToken(req: Request): string | null {
+  const match = req.headers.authorization?.match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || null;
+}
 
 
 function safeAuthErrorMessage(rawMessage: string | undefined, fallback: string): string {
@@ -39,8 +45,11 @@ export const register = async (req: Request, res: Response) => {
     }
 
     const user = data.user;
+    const profileClient = data.session?.access_token
+      ? createUserSupabaseClient(data.session.access_token)
+      : supabase;
 
-    const { error: profileError } = await supabase.from("profiles").insert([
+    const { error: profileError } = await profileClient.from("profiles").insert([
       {
         id: user.id,
         first_name: first_name || "",
@@ -137,15 +146,7 @@ export const logout = async (_req: Request, res: Response) => {
 
 export const getCurrentUser = async (req: Request, res: Response) => {
   try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader) {
-      return res.status(401).json({
-        error: "Authentication required.",
-      });
-    }
-
-    const token = authHeader.replace("Bearer ", "").trim();
+    const token = extractBearerToken(req);
     if (!token) {
       return res.status(401).json({
         error: "Authentication required.",
@@ -160,11 +161,16 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       });
     }
 
-    const { data: profile } = await supabase
+    const userSupabase = createUserSupabaseClient(token);
+    const { data: profile, error: profileError } = await userSupabase
       .from("profiles")
       .select("first_name,last_name,role")
       .eq("id", data.user.id)
       .maybeSingle();
+
+    if (profileError) {
+      console.error("Profile lookup failed:", profileError.message, profileError.code);
+    }
 
     return res.status(200).json({
       user: {
@@ -185,10 +191,9 @@ export const getCurrentUser = async (req: Request, res: Response) => {
 
 export const updateProfile = async (req: Request, res: Response) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader) return res.status(401).json({ error: "Authentication required." });
+    const token = extractBearerToken(req);
+    if (!token) return res.status(401).json({ error: "Authentication required." });
 
-    const token = authHeader.replace("Bearer ", "").trim();
     const { data, error } = await supabase.auth.getUser(token);
     if (error || !data.user) return res.status(401).json({ error: "Invalid or expired session." });
 
@@ -198,18 +203,33 @@ export const updateProfile = async (req: Request, res: Response) => {
       return res.status(400).json({ error: "First and last name are required." });
     }
 
-    const { error: updateError } = await supabase
+    const userSupabase = createUserSupabaseClient(token);
+    const { data: profile, error: updateError } = await userSupabase
       .from("profiles")
-      .update({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() })
-      .eq("id", data.user.id);
-    if (updateError) return res.status(500).json({ error: "Unable to update your profile." });
+      .upsert(
+        {
+          id: data.user.id,
+          first_name: firstName,
+          last_name: lastName,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      )
+      .select("first_name,last_name,role")
+      .single();
+
+    if (updateError) {
+      console.error("Profile update failed:", updateError.message, updateError.code);
+      return res.status(500).json({ error: "Unable to update your profile." });
+    }
 
     return res.status(200).json({
       user: {
         id: data.user.id,
         email: data.user.email,
-        first_name: firstName,
-        last_name: lastName,
+        first_name: profile?.first_name ?? firstName,
+        last_name: profile?.last_name ?? lastName,
+        role: profile?.role ?? "user",
       },
     });
   } catch (error: unknown) {

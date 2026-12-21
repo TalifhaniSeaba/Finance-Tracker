@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import { getCurrentUser } from "../services/authServices";
 
-type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more" | "settings" | "logout";
+type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more" | "settings" | "logout" | "bell";
 
 function NavIcon({ name }: { name: NavIcon }) {
   const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -23,6 +23,7 @@ function NavIcon({ name }: { name: NavIcon }) {
     more: <><circle cx="5" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2H12v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L7.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H5.8v-2.6H6a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6v-.2h2.6v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2V14H21a1.7 1.7 0 0 0-1.6 1Z" /></>,
     logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M14 3h7v18h-7" /></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -39,6 +40,15 @@ const items: { label: string; icon: NavIcon; href?: string; disabled?: boolean }
 export default function DashboardNavbar() {
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [accountNotifications] = useState(() => {
+    try { return (JSON.parse(window.localStorage.getItem("finats:settings") ?? "{}") as { notifications?: boolean }).notifications ?? true; }
+    catch { return true; }
+  });
+  const [goalReminders] = useState(() => {
+    try { return (JSON.parse(window.localStorage.getItem("finats:settings") ?? "{}") as { goalReminders?: boolean }).goalReminders ?? true; }
+    catch { return true; }
+  });
   const [name, setName] = useState("Personal account");
   const [email, setEmail] = useState("Manual tracking");
   const pathname = usePathname();
@@ -66,13 +76,18 @@ export default function DashboardNavbar() {
       <div className="dashboard-sidebar__bottom">
         <Link className="dashboard-help" href="/help"><span className="dashboard-help__mark"><NavIcon name="help" /></span><span><b>Need a hand?</b><small>Explore the guide</small></span><NavIcon name="arrow" /></Link>
         <div className="dashboard-profile-wrap">
-          <button className="dashboard-profile" type="button" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen(v => !v)}>
-            <span className="dashboard-avatar">{name === "Personal account" ? "U" : name.slice(0, 1).toUpperCase()}</span>
-            <span><b>{name}</b><small>{email}</small></span><NavIcon name="more" />
-          </button>
+          <div className="dashboard-profile-row">
+            <Link className="dashboard-profile" href="/settings#profile" onClick={() => setOpen(false)}>
+              <span className="dashboard-avatar">{name === "Personal account" ? "U" : name.slice(0, 1).toUpperCase()}</span>
+              <span><b>{name}</b><small>{email}</small></span>
+            </Link>
+            <button className="dashboard-profile-bell" type="button" aria-label="Open notifications" onClick={() => setNotificationsOpen(true)}><NavIcon name="bell" /></button>
+            <button className="dashboard-profile-more" type="button" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen(v => !v)}><NavIcon name="more" /></button>
+          </div>
           {profileOpen && (
             <div className="dashboard-profile-menu" role="menu">
               <Link href="/settings" role="menuitem" onClick={() => setProfileOpen(false)}><NavIcon name="settings" /> Settings</Link>
+              <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); setNotificationsOpen(true); }}><NavIcon name="bell" /> Notifications</button>
               <button type="button" role="menuitem" onClick={logout}><NavIcon name="logout" /> Log out</button>
             </div>
           )}
@@ -81,5 +96,31 @@ export default function DashboardNavbar() {
     </aside>
     {open && <button className="dashboard-sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setOpen(false)} />}
     <button className="dashboard-menu-button dashboard-menu-button--floating" type="button" aria-label="Open navigation" onClick={() => setOpen(true)}><NavIcon name="menu" /></button>
+    {notificationsOpen && (
+      <div className="notification-backdrop" role="presentation" onMouseDown={() => setNotificationsOpen(false)}>
+        <section className="notification-modal" role="dialog" aria-modal="true" aria-labelledby="notifications-title" onMouseDown={(e) => e.stopPropagation()}>
+          <header>
+            <div><p className="dashboard-kicker">Updates</p><h2 id="notifications-title">Notifications</h2></div>
+            <button type="button" aria-label="Close notifications" onClick={() => setNotificationsOpen(false)}>×</button>
+          </header>
+          <div className="notification-list">
+            {accountNotifications ? (
+              <div className="notification-item"><span className="notification-dot" /><div><b>Account notifications are enabled</b><p>Statement imports, budget updates, and security alerts will appear here.</p></div></div>
+            ) : (
+              <div className="notification-item is-muted"><span className="notification-dot" /><div><b>Account notifications are paused</b><p>You can enable them again in Settings.</p></div></div>
+            )}
+            {goalReminders ? (
+              <div className="notification-item"><span className="notification-dot" /><div><b>Savings reminders are enabled</b><p>Milestone and contribution reminders are available on active goals.</p></div></div>
+            ) : (
+              <div className="notification-item is-muted"><span className="notification-dot" /><div><b>Savings reminders are paused</b><p>Enable reminders in Settings to restore goal updates.</p></div></div>
+            )}
+          </div>
+          <div className="notification-actions">
+            <Link className="button" href="/settings#notifications" onClick={() => setNotificationsOpen(false)}>Notification settings</Link>
+            <button className="button button--primary" type="button" onClick={() => setNotificationsOpen(false)}>Done</button>
+          </div>
+        </section>
+      </div>
+    )}
   </>;
 }

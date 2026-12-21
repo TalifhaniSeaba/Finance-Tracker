@@ -50,7 +50,7 @@ export default function HelpPage() {
             <aside className="support-card">
               <h2>Contact us</h2>
               <p>Send us a question, report a problem, or share feedback.</p>
-              <a className="button button--primary" href="mailto:support@finats.app?subject=FINATS%20support%20request">
+              <a className="button button--primary" href="mailto:u23657350@tuks.co.za?subject=FINATS%20support%20request">
                 Email support
               </a>
               <div className="support-links">

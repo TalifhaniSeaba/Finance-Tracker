@@ -41,7 +41,7 @@ describe("auth services", () => {
         mockedApiFetch.mockResolvedValue({ user: { id: "u1", email: "tali@gmail.com", first_name: "Tali", last_name: "Seaba" } });
         await updateProfile({ first_name: "Tali", last_name: "Seaba" });
         expect(mockedApiFetch).toHaveBeenCalledWith("/api/auth/profile", {
-            method: "PATCH",
+            method: "PUT",
             body: JSON.stringify({ first_name: "Tali", last_name: "Seaba" }),
         });
     });

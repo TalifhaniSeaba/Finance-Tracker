@@ -1482,7 +1482,9 @@ export default function SavingsGoalsView() {
 
       {toast && (
         <div className={`sg-toast sg-toast--${toast.tone}`} role="status" aria-live="polite">
-          {toast.text}
+          <span className="sg-toast__icon" aria-hidden="true">{toast.tone === "success" ? "✓" : "!"}</span>
+          <span>{toast.text}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>×</button>
         </div>
       )}
     </div>

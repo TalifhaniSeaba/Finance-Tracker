@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
     env_file:
-      - ./backend/.env
+      - ${BACKEND_ENV_FILE:-./backend/.env}
     environment:
       PORT: 5000
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}

@@ -16,5 +16,6 @@ router.post("/login", login);
 router.post("/logout", logout);
 router.get("/me", getCurrentUser);
 router.patch("/profile", updateProfile);
+router.put("/profile", updateProfile);
 
 export default router;
