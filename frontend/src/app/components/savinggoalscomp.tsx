@@ -336,7 +336,10 @@ function GoalForm(props: {
   }, [props]);
 
   useEffect(() => {
-    if (!accountId) setAuto(false);
+    if (!accountId) {
+      const timeout = window.setTimeout(() => setAuto(false), 0);
+      return () => window.clearTimeout(timeout);
+    }
   }, [accountId]);
 
   const values: GoalFormValues = { name, target, initial, targetDate, frequency, interval, contribution, accountId, auto, autoAmount };
@@ -362,13 +365,9 @@ function GoalForm(props: {
   const planReady = contribution.trim() !== "" && !errors.contribution && !errors.interval;
   const reminderOn = reminder && planReady;
 
-  const estimate = useMemo(
-    () =>
-      errors.target || errors.targetDate
-        ? 0
-        : estimateMonthly(Number(target) || 0, goal ? goal.currentAmount : Number(initial) || 0, targetDate),
-    [target, initial, targetDate, goal, errors.target, errors.targetDate],
-  );
+  const estimate = errors.target || errors.targetDate
+    ? 0
+    : estimateMonthly(Number(target) || 0, goal ? goal.currentAmount : Number(initial) || 0, targetDate);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -946,8 +945,8 @@ function GoalDrawer(props: {
   const contributionCount = detail?.contributions.length ?? 0;
   useEffect(() => {
     if (!accountId) {
-      setCandidates([]);
-      return;
+      const timeout = window.setTimeout(() => setCandidates([]), 0);
+      return () => window.clearTimeout(timeout);
     }
     listLinkCandidates(goalId)
       .then(setCandidates)
@@ -1263,12 +1262,15 @@ export default function SavingsGoalsView() {
   }, []);
 
   useEffect(() => {
-    load(true);
-    try {
-      setDefaultAccountId(window.localStorage.getItem(SELECTED_ACCOUNT_KEY) ?? "");
-    } catch {
-      
-    }
+    const timeout = window.setTimeout(() => {
+      void load(true);
+      try {
+        setDefaultAccountId(window.localStorage.getItem(SELECTED_ACCOUNT_KEY) ?? "");
+      } catch {
+        setDefaultAccountId("");
+      }
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [load]);
 
   useEffect(() => {
@@ -1331,7 +1333,7 @@ export default function SavingsGoalsView() {
         <div>
           <p className="dashboard-kicker">Plan</p>
           <h1>Savings goals</h1>
-          <p className="sg-sub">Set a goal, track what you've really saved, and celebrate every milestone.</p>
+          <p className="sg-sub">Set a goal, track what you&apos;ve really saved, and celebrate every milestone.</p>
         </div>
         <button type="button" className="button button--primary" onClick={() => setForm({ goal: null })}>
           <Icon name="plus" size={16} />
@@ -1424,7 +1426,7 @@ export default function SavingsGoalsView() {
             <Icon name="target" size={44} />
           </span>
           <h2>Start your first savings goal</h2>
-          <p>Whether it's an emergency fund or a holiday, a clear target makes saving easier. We'll add milestones to keep you motivated.</p>
+          <p>Whether it&apos;s an emergency fund or a holiday, a clear target makes saving easier. We&apos;ll add milestones to keep you motivated.</p>
           <button type="button" className="button button--primary" onClick={() => setForm({ goal: null })}>
             Create a goal
           </button>

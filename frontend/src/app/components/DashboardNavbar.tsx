@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { supabase } from "../../../lib/supabase";
+import { getCurrentUser } from "../services/authServices";
 
-type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more";
+type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more" | "settings" | "logout";
 
 function NavIcon({ name }: { name: NavIcon }) {
   const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -19,6 +21,8 @@ function NavIcon({ name }: { name: NavIcon }) {
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
     help: <><circle cx="12" cy="12" r="9" /><path d="M9.8 9a2.3 2.3 0 1 1 3.7 1.8c-.9.7-1.5 1-1.5 2.2M12 16.5h.01" /></>,
     more: <><circle cx="5" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /></>,
+    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2H12v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L7.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H5.8v-2.6H6a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6v-.2h2.6v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2V14H21a1.7 1.7 0 0 0-1.6 1Z" /></>,
+    logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M14 3h7v18h-7" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -28,18 +32,52 @@ const items: { label: string; icon: NavIcon; href?: string; disabled?: boolean }
   { label: "Transactions", icon: "arrow", href: "/transactions" },
   { label: "Analytics", icon: "chart", href: "/analytics" },
   { label: "Budgets", icon: "wallet", href: "/budget" },
-  { label: "Savings goals", icon: "target", href: "/savinggoals" },
-  { label: "Reports", icon: "file", disabled: true },
+  { label: "Savings goals", icon: "target", href: "/savinggoals" }
+  
 ];
 
 export default function DashboardNavbar() {
   const [open, setOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [name, setName] = useState("Personal account");
+  const [email, setEmail] = useState("Manual tracking");
   const pathname = usePathname();
+
+  useEffect(() => {
+    getCurrentUser()
+      .then(({ user }) => {
+        const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ");
+        if (fullName) setName(fullName);
+        if (user.email) setEmail(user.email);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const logout = async () => {
+    await supabase.auth.signOut().catch(() => undefined);
+    try { window.localStorage.removeItem("access_token"); } catch { /* storage blocked */ }
+    window.location.assign("/login");
+  };
+
   return <>
     <aside className={`dashboard-sidebar ${open ? "dashboard-sidebar--open" : ""}`}>
       <div className="dashboard-sidebar__top"><Link className="brand dashboard-brand" href="/"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span>FINATS</span></Link><button className="dashboard-mobile-close" type="button" aria-label="Close navigation" onClick={() => setOpen(false)}><NavIcon name="close" /></button></div>
       <nav className="dashboard-nav" aria-label="Dashboard navigation"><p className="dashboard-nav__label">Workspace</p>{items.map((item) => { const active = item.href ? pathname === item.href : false; const content = <><NavIcon name={item.icon} /><span>{item.label}</span>{item.disabled && <span className="dashboard-nav__soon">Soon</span>}</>; return item.disabled ? <span className="dashboard-nav__item is-disabled" aria-disabled="true" key={item.label}>{content}</span> : <Link className={`dashboard-nav__item ${active ? "is-active" : ""}`} href={item.href ?? "/dashboard"} key={item.label} onClick={() => setOpen(false)}>{content}</Link>; })}</nav>
-      <div className="dashboard-sidebar__bottom"><button className="dashboard-help" type="button"><span className="dashboard-help__mark"><NavIcon name="help" /></span><span><b>Need a hand?</b><small>Explore the guide</small></span><NavIcon name="arrow" /></button><div className="dashboard-profile"><span className="dashboard-avatar">U</span><span><b>Personal account</b><small>Manual tracking</small></span><NavIcon name="more" /></div></div>
+      <div className="dashboard-sidebar__bottom">
+        <Link className="dashboard-help" href="/help"><span className="dashboard-help__mark"><NavIcon name="help" /></span><span><b>Need a hand?</b><small>Explore the guide</small></span><NavIcon name="arrow" /></Link>
+        <div className="dashboard-profile-wrap">
+          <button className="dashboard-profile" type="button" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen(v => !v)}>
+            <span className="dashboard-avatar">{name === "Personal account" ? "U" : name.slice(0, 1).toUpperCase()}</span>
+            <span><b>{name}</b><small>{email}</small></span><NavIcon name="more" />
+          </button>
+          {profileOpen && (
+            <div className="dashboard-profile-menu" role="menu">
+              <Link href="/settings" role="menuitem" onClick={() => setProfileOpen(false)}><NavIcon name="settings" /> Settings</Link>
+              <button type="button" role="menuitem" onClick={logout}><NavIcon name="logout" /> Log out</button>
+            </div>
+          )}
+        </div>
+      </div>
     </aside>
     {open && <button className="dashboard-sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setOpen(false)} />}
     <button className="dashboard-menu-button dashboard-menu-button--floating" type="button" aria-label="Open navigation" onClick={() => setOpen(true)}><NavIcon name="menu" /></button>

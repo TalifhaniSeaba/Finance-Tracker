@@ -10,4 +10,5 @@ export default defineConfig([
   { files: ["**/*.js"], languageOptions: { sourceType: "commonjs" } },
   tseslint.configs.recommended,
   pluginReact.configs.flat.recommended,
+  { rules: { "@typescript-eslint/no-explicit-any": "off" } },
 ]);

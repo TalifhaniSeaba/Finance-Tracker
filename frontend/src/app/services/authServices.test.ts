@@ -1,5 +1,5 @@
 import { apiFetch } from "../lib/api";
-import { login, signup } from "./authServices";
+import { getCurrentUser, login, signup, updateProfile } from "./authServices";
 
 jest.mock("../lib/api", () => ({ apiFetch: jest.fn() }));
 
@@ -29,5 +29,20 @@ describe("auth services", () => {
     it("propagates API errors", async () => {
         mockedApiFetch.mockRejectedValue(new Error("Email address is invalid"));
         await expect(signup({ first_name: "Tali", last_name: "Seaba", email: "invalid", password: "password123" })).rejects.toThrow("Email address is invalid");
+    });
+
+    it("loads the current user profile", async () => {
+        mockedApiFetch.mockResolvedValue({ user: { id: "u1", email: "tali@gmail.com", first_name: "Tali", last_name: "Seaba" } });
+        await getCurrentUser();
+        expect(mockedApiFetch).toHaveBeenCalledWith("/api/auth/me");
+    });
+
+    it("updates the current user profile", async () => {
+        mockedApiFetch.mockResolvedValue({ user: { id: "u1", email: "tali@gmail.com", first_name: "Tali", last_name: "Seaba" } });
+        await updateProfile({ first_name: "Tali", last_name: "Seaba" });
+        expect(mockedApiFetch).toHaveBeenCalledWith("/api/auth/profile", {
+            method: "PATCH",
+            body: JSON.stringify({ first_name: "Tali", last_name: "Seaba" }),
+        });
     });
 });

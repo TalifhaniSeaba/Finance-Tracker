@@ -160,10 +160,19 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       });
     }
 
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("first_name,last_name,role")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
     return res.status(200).json({
       user: {
         id: data.user.id,
         email: data.user.email,
+        first_name: profile?.first_name ?? "",
+        last_name: profile?.last_name ?? "",
+        role: profile?.role ?? "user",
       },
     });
   } catch (error: unknown) {
@@ -171,5 +180,40 @@ export const getCurrentUser = async (req: Request, res: Response) => {
     return res.status(500).json({
       error: "Unable to retrieve account details.",
     });
+  }
+};
+
+export const updateProfile = async (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) return res.status(401).json({ error: "Authentication required." });
+
+    const token = authHeader.replace("Bearer ", "").trim();
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data.user) return res.status(401).json({ error: "Invalid or expired session." });
+
+    const firstName = typeof req.body?.first_name === "string" ? req.body.first_name.trim().slice(0, 60) : "";
+    const lastName = typeof req.body?.last_name === "string" ? req.body.last_name.trim().slice(0, 60) : "";
+    if (!firstName || !lastName) {
+      return res.status(400).json({ error: "First and last name are required." });
+    }
+
+    const { error: updateError } = await supabase
+      .from("profiles")
+      .update({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() })
+      .eq("id", data.user.id);
+    if (updateError) return res.status(500).json({ error: "Unable to update your profile." });
+
+    return res.status(200).json({
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        first_name: firstName,
+        last_name: lastName,
+      },
+    });
+  } catch (error: unknown) {
+    console.error("Unexpected profile update error:", error);
+    return res.status(500).json({ error: "Unable to update your profile." });
   }
 };
