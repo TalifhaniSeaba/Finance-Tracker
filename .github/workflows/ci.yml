@@ -146,6 +146,7 @@ jobs:
       - name: Create CI env file (dummy values)
         run: |
           cat > .env.ci <<'EOF'
+          BACKEND_ENV_FILE=.env.ci
           SUPABASE_URL=https://example.supabase.co
           SUPABASE_ANON_KEY=ci-dummy-key
           SUPABASE_SERVICE_ROLE_KEY=ci-dummy-key
@@ -196,6 +197,9 @@ jobs:
           E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
         run: |
           {
+            echo "BACKEND_ENV_FILE=.env.ci"
+            echo "SUPABASE_URL=${E2E_SUPABASE_URL}"
+            echo "SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY}"
             echo "NEXT_PUBLIC_SUPABASE_URL=${E2E_SUPABASE_URL}"
             echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY}"
             echo "NEXT_PUBLIC_API_URL=http://localhost:5000"
