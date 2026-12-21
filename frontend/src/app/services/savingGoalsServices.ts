@@ -130,7 +130,9 @@ export interface ContributionInput {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
+  const token =
+    sessionData.session?.access_token ??
+    (typeof window !== "undefined" ? window.localStorage.getItem("access_token") : null);
 
   const response = await fetch(`${API_URL}/api/savings-goals${path}`, {
     ...options,

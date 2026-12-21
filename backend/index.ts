@@ -21,16 +21,19 @@ void prewarmGeminiModel();
 const app = express();
 app.disable("x-powered-by");
 
-
-app.use("/api/savings-goals", savingsGoalsRoutes);
-
-
 app.use(cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:3000",
+    origin: (origin, callback) => {
+        const allowed = new Set([
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            process.env.FRONTEND_ORIGIN,
+            process.env.FRONTEND_URL,
+        ].filter((value): value is string => Boolean(value)));
+        callback(null, !origin || allowed.has(origin));
+    },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 }));
-
 
 app.post("/dev/socket-ping", authenticate, (req: AuthRequest, res) => {
   emitToUser(req.user!.id, "test:ping", { at: new Date().toISOString() });
@@ -45,6 +48,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use('/api/budgets', budgetRoutes);
+app.use("/api/savings-goals", savingsGoalsRoutes);
 
 
 app.get("/", (_req, res) => {

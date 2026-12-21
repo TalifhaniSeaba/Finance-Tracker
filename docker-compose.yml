@@ -2,16 +2,12 @@ services:
   backend:
     build:
       context: ./backend
+    env_file:
+      - ./backend/.env
     environment:
       PORT: 5000
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       BANKLINK_API_URL: ${BANKLINK_API_URL:-https://api.banklink.co.za/v1}
-      BANKLINK_API_KEY: ${BANKLINK_API_KEY:-}
-      BANKLINK_WEBHOOK_SECRET: ${BANKLINK_WEBHOOK_SECRET:-}
-      BANKLINK_WEBHOOK_URL: ${BANKLINK_WEBHOOK_URL:-}
       BANKLINK_REDIRECT_URL: ${BANKLINK_REDIRECT_URL:-http://localhost:3000/dashboard}
     ports:
       - "${BACKEND_PORT:-5000}:5000"
@@ -32,9 +28,9 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://127.0.0.1:5000}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-https://gljwsuxhjgcnapyowkez.supabase.co}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdsandzdXhoamdjbmFweW93a2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1NTQ0MzUsImV4cCI6MjA5ODEzMDQzNX0.r0udSse6tcd_leb06YmF0MgP88L9Q6BxC9kVT88NNOY}
     environment:
       PORT: 3000
       HOSTNAME: 0.0.0.0

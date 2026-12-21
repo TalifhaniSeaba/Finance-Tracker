@@ -4,9 +4,16 @@ import { verifyToken } from "../../middleware/authenticate";
 let io: Server;
 
 export const initSocket = (httpServer: HttpServer) => {
+  const allowedOrigins = new Set([
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    process.env.FRONTEND_ORIGIN,
+    process.env.FRONTEND_URL,
+  ].filter((value): value is string => Boolean(value)));
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.FRONTEND_URL || "http://localhost:3000",
+      origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
       credentials: true,
     },
   });

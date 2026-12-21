@@ -29,7 +29,7 @@ const items: { label: string; icon: NavIcon; href?: string; disabled?: boolean }
   { label: "Analytics", icon: "chart", href: "/analytics" },
   { label: "Budgets", icon: "wallet", href: "/budget" },
   { label: "Savings goals", icon: "target", href: "/savinggoals" },
-  { label: "Reports", icon: "file", href: "/reports" },
+  { label: "Reports", icon: "file", disabled: true },
 ];
 
 export default function DashboardNavbar() {
