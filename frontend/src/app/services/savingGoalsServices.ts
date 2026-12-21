@@ -1,9 +1,24 @@
 import { supabase } from "../../../lib/supabase";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 
 export type GoalStatus = "active" | "completed" | "paused" | "archived";
-export type GoalCategory = "education" | "travel" | "technology" | "personal" | "other";
+export type GoalCategory =
+  | "emergency"
+  | "education"
+  | "travel"
+  | "technology"
+  | "home"
+  | "vehicle"
+  | "wedding"
+  | "family"
+  | "health"
+  | "retirement"
+  | "investment"
+  | "gifts"
+  | "personal"
+  | "other";
 export type GoalPriority = "low" | "medium" | "high";
 export type GoalFrequency = "weekly" | "monthly" | "custom";
 export type ContributionKind = "initial" | "deposit" | "withdrawal" | "adjustment";
@@ -92,7 +107,6 @@ export interface LinkCandidate {
 export interface GoalInput {
   name?: string;
   category?: GoalCategory;
-  icon?: string;
   targetAmount?: number;
   initialAmount?: number;
   targetDate?: string | null;

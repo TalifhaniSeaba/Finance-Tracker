@@ -9,7 +9,22 @@ export class ServiceError extends Error {
   }
 }
 
-export const CATEGORIES = ["education", "travel", "technology", "personal", "other"] as const;
+export const CATEGORIES = [
+  "emergency",
+  "education",
+  "travel",
+  "technology",
+  "home",
+  "vehicle",
+  "wedding",
+  "family",
+  "health",
+  "retirement",
+  "investment",
+  "gifts",
+  "personal",
+  "other",
+] as const;
 export const PRIORITIES = ["low", "medium", "high"] as const;
 export const FREQUENCIES = ["weekly", "monthly", "custom"] as const;
 export const STATUSES = ["active", "completed", "paused", "archived"] as const;
@@ -17,6 +32,8 @@ const KINDS = ["deposit", "withdrawal", "adjustment"] as const;
 const MILESTONE_PERCENTS = [25, 50, 75, 100];
 const DAY_MS = 86_400_000;
 const DAYS_PER_MONTH = 30.4375;
+const MAX_AMOUNT = 100_000_000;
+const MAX_GOAL_YEARS = 50;
 
 type GoalRow = Record<string, any>;
 type ContributionRow = Record<string, any>;
@@ -161,6 +178,7 @@ export function computeReminder(args: {
   if (diff <= 3) return { state: "soon", dueDate: due };
   return { state: "scheduled", dueDate: due };
 }
+
 
 function must<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new ServiceError(500, res.error.message);
@@ -394,6 +412,22 @@ export async function listLinkCandidates(userId: string, goalId: string) {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Parses a money value: finite, at most 2 decimals, within [min, MAX_AMOUNT]. */
+function parseMoney(value: unknown, label: string, min = 0.01): number {
+  const n = typeof value === "string" ? Number(value.trim()) : Number(value);
+  if (value === null || value === undefined || value === "" || !Number.isFinite(n)) {
+    throw new ServiceError(400, `${label} must be a number.`);
+  }
+  if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) {
+    throw new ServiceError(400, `${label} can have at most 2 decimal places.`);
+  }
+  if (n < min) {
+    throw new ServiceError(400, min === 0 ? `${label} can't be negative.` : `${label} must be greater than zero.`);
+  }
+  if (n > MAX_AMOUNT) throw new ServiceError(400, `${label} can't be more than R100 000 000.`);
+  return round2(n);
+}
+
 async function assertOwnAccount(userId: string, accountId: string) {
   const res = await supabase
     .from("bank_accounts")
@@ -414,7 +448,8 @@ async function parseGoalInput(
 
   if (isCreate || has("name")) {
     const name = String(body.name ?? "").trim();
-    if (!name || name.length > 80) throw new ServiceError(400, "Goal name is required (max 80 characters).");
+    if (name.length < 2) throw new ServiceError(400, "Goal name must be at least 2 characters.");
+    if (name.length > 80) throw new ServiceError(400, "Goal name must be 80 characters or fewer.");
     out.name = name;
   }
   if (isCreate || has("category")) {
@@ -422,20 +457,21 @@ async function parseGoalInput(
     if (!(CATEGORIES as readonly string[]).includes(category)) throw new ServiceError(400, "Invalid category.");
     out.category = category;
   }
-  if (has("icon")) out.icon = String(body.icon || "🎯").slice(0, 8);
-  if (isCreate || has("targetAmount")) {
-    const target = Number(body.targetAmount);
-    if (!(target > 0)) throw new ServiceError(400, "Target amount must be greater than zero.");
-    out.target_amount = round2(target);
-  }
+  if (has("icon")) out.icon = String(body.icon || "target").slice(0, 8);
+  if (isCreate || has("targetAmount")) out.target_amount = parseMoney(body.targetAmount, "Target amount");
+
   if (has("targetDate")) {
     if (body.targetDate === null || body.targetDate === "") out.target_date = null;
     else {
-      if (!ISO_DATE.test(String(body.targetDate))) throw new ServiceError(400, "Invalid target date.");
-      if (isCreate && String(body.targetDate) < todayISO()) {
-        throw new ServiceError(400, "Target date can't be in the past.");
+      const date = String(body.targetDate);
+      if (!ISO_DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+        throw new ServiceError(400, "Invalid target date.");
       }
-      out.target_date = body.targetDate;
+      if (isCreate && date <= todayISO()) throw new ServiceError(400, "Target date must be in the future.");
+      if (date > addMonths(todayISO(), MAX_GOAL_YEARS * 12)) {
+        throw new ServiceError(400, `Target date must be within ${MAX_GOAL_YEARS} years.`);
+      }
+      out.target_date = date;
     }
   }
   if (isCreate || has("frequency")) {
@@ -443,20 +479,20 @@ async function parseGoalInput(
     if (!(FREQUENCIES as readonly string[]).includes(frequency)) throw new ServiceError(400, "Invalid contribution frequency.");
     out.contribution_frequency = frequency;
     if (frequency === "custom") {
-      const days = Math.round(Number(body.customIntervalDays));
-      if (!(days >= 1 && days <= 365)) throw new ServiceError(400, "Custom interval must be between 1 and 365 days.");
+      const days = Number(body.customIntervalDays);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        throw new ServiceError(400, "Custom interval must be a whole number of days between 1 and 365.");
+      }
       out.custom_interval_days = days;
     } else {
       out.custom_interval_days = null;
     }
   }
   if (has("contributionAmount")) {
-    if (body.contributionAmount === null || body.contributionAmount === "") out.contribution_amount = null;
-    else {
-      const amount = Number(body.contributionAmount);
-      if (!(amount > 0)) throw new ServiceError(400, "Contribution amount must be greater than zero.");
-      out.contribution_amount = round2(amount);
-    }
+    out.contribution_amount =
+      body.contributionAmount === null || body.contributionAmount === ""
+        ? null
+        : parseMoney(body.contributionAmount, "Contribution amount");
   }
   if (isCreate || has("priority")) {
     const priority = body.priority ?? "medium";
@@ -473,19 +509,24 @@ async function parseGoalInput(
   if (has("reminderEnabled")) out.reminder_enabled = !!body.reminderEnabled;
   if (has("autoEnabled")) out.auto_enabled = !!body.autoEnabled;
   if (has("autoAmount")) {
-    if (body.autoAmount === null || body.autoAmount === "") out.auto_amount = null;
-    else {
-      const amount = Number(body.autoAmount);
-      if (!(amount > 0)) throw new ServiceError(400, "Automatic amount must be greater than zero.");
-      out.auto_amount = round2(amount);
-    }
+    out.auto_amount =
+      body.autoAmount === null || body.autoAmount === "" ? null : parseMoney(body.autoAmount, "Automatic amount");
   }
   return out;
 }
 
-function assertAutoRules(merged: Record<string, any>) {
-  if (merged.auto_enabled && (!merged.account_id || !(num(merged.auto_amount) > 0))) {
-    throw new ServiceError(400, "Automatic contributions need a linked account and an amount.");
+function assertPlanRules(merged: Record<string, any>) {
+  const target = num(merged.target_amount);
+  if (merged.contribution_amount != null && num(merged.contribution_amount) > target) {
+    throw new ServiceError(400, "A single contribution can't be more than the target amount.");
+  }
+  if (merged.auto_enabled) {
+    if (!merged.account_id || !(num(merged.auto_amount) > 0)) {
+      throw new ServiceError(400, "Automatic contributions need a linked account and an amount.");
+    }
+    if (num(merged.auto_amount) > target) {
+      throw new ServiceError(400, "The automatic amount can't be more than the target amount.");
+    }
   }
 }
 
@@ -565,17 +606,31 @@ async function syncMilestoneAmounts(goalId: string, target: number) {
 
 export async function createGoal(userId: string, body: Record<string, any>): Promise<MutationResult> {
   const fields = await parseGoalInput(userId, body, true);
-  const initial = body.initialAmount === undefined || body.initialAmount === "" ? 0 : Number(body.initialAmount);
-  if (!Number.isFinite(initial) || initial < 0) throw new ServiceError(400, "Initial amount can't be negative.");
+
+  const initial =
+    body.initialAmount === undefined || body.initialAmount === "" || body.initialAmount === null
+      ? 0
+      : parseMoney(body.initialAmount, "Amount already saved", 0);
+  if (initial >= num(fields.target_amount)) {
+    throw new ServiceError(400, "Amount already saved must be less than the target amount.");
+  }
 
   const merged = { auto_enabled: false, ...fields } as Record<string, any>;
-  assertAutoRules(merged);
+  assertPlanRules(merged);
+
+  const existing = must<any[]>(
+    (await supabase.from("savings_goals").select("name").eq("user_id", userId).neq("status", "archived")) as any,
+  );
+  const wanted = String(fields.name).toLowerCase();
+  if (existing.some((g) => String(g.name).trim().toLowerCase() === wanted)) {
+    throw new ServiceError(409, "You already have a goal with that name.");
+  }
 
   const insert: Record<string, unknown> = {
     user_id: userId,
     status: "active",
     current_amount: 0,
-    initial_amount: round2(initial),
+    initial_amount: initial,
     ...fields,
   };
   if (merged.auto_enabled) insert.auto_synced_through = await latestTransactionDate(merged.account_id ?? null);
@@ -601,7 +656,7 @@ export async function createGoal(userId: string, body: Record<string, any>): Pro
         user_id: userId,
         kind: "initial",
         source: "manual",
-        amount: round2(initial),
+        amount: initial,
         contribution_date: todayISO(),
         note: "Opening balance",
       })) as any,
@@ -616,7 +671,7 @@ export async function updateGoal(userId: string, goalId: string, body: Record<st
 
   const fields = await parseGoalInput(userId, body, false);
   const merged = { ...goal, ...fields };
-  assertAutoRules(merged);
+  assertPlanRules(merged);
 
   const autoChanged =
     merged.auto_enabled && (!goal.auto_enabled || merged.account_id !== goal.account_id);
@@ -676,6 +731,7 @@ export async function addContribution(
   const raw = Number(body.amount);
   if (!Number.isFinite(raw) || raw === 0) throw new ServiceError(400, "Enter an amount.");
   if (kind !== "adjustment" && raw < 0) throw new ServiceError(400, "Amount must be positive.");
+  if (Math.abs(raw) > MAX_AMOUNT) throw new ServiceError(400, "Amount can't be more than R100 000 000.");
 
   const date = body.date ? String(body.date) : todayISO();
   if (!ISO_DATE.test(date)) throw new ServiceError(400, "Invalid date.");

@@ -29,7 +29,6 @@ import {
 } from "../services/savingGoalsServices";
 import {
   CATEGORIES,
-  ICON_CHOICES,
   STATUS_LABEL,
   STATUS_TABS,
   categoryMeta,
@@ -38,10 +37,13 @@ import {
   formatCurrency,
   formatDate,
   frequencyLabel,
+  maxGoalDate,
   reminderText,
-  resolveGoalIcon,
   targetDateHint,
   todayISO,
+  validateGoalForm,
+  type GoalFormErrors,
+  type GoalFormValues,
 } from "../utils/savinggoalsutils";
 
 type DrawerTab = "contributions" | "milestones" | "plan";
@@ -88,7 +90,6 @@ const ICON_PATHS: Record<string, string[]> = {
   ],
   school: ["M22 10 12 5 2 10l10 5 10-5z", "M6 12v5c3 3 9 3 12 0v-5"],
   laptop: ["M4 5h16v11H4z", "M2 20h20"],
-  phone: ["M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z", "M12 18h.01"],
   beach: ["M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9z", "M12 12v8a2 2 0 0 0 4 0"],
   ring: ["M6 3h12l4 6-10 13L2 9z", "M2 9h20"],
   baby: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"],
@@ -100,9 +101,8 @@ const ICON_PATHS: Record<string, string[]> = {
     "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z",
     "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z",
   ],
-  book: ["M4 19.5A2.5 2.5 0 0 1 6.5 17H20", "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"],
   health: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"],
-  music: ["M9 18V5l12-2v13", "M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M18 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  trend: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"],
   sprout: [
     "M7 20h10",
     "M10 20c5.5-2.5.8-6.4 3-10",
@@ -211,7 +211,7 @@ function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: string, tab?: Dra
       <button type="button" className="sg-card__main" onClick={() => onOpen(goal.id)} aria-label={`Open ${goal.name}`}>
         <span className="sg-card__head">
           <span className="sg-icon-tile" style={{ ["--tint" as string]: meta.color, color: meta.color }} aria-hidden="true">
-            <Icon name={resolveGoalIcon(goal.icon, goal.category)} size={24} />
+            <Icon name={meta.icon} size={24} />
           </span>
           <span className="sg-card__title">
             <b>{goal.name}</b>
@@ -301,11 +301,11 @@ function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: string, tab?: Dra
   );
 }
 
-
 function GoalForm(props: {
   goal: Goal | null;
   accounts: GoalAccount[];
   defaultAccountId: string;
+  existingNames: string[];
   onClose: () => void;
   onSaved: (result: MutationResult, message: string) => void;
 }) {
@@ -313,8 +313,6 @@ function GoalForm(props: {
   const editing = !!goal;
   const [name, setName] = useState(goal?.name ?? "");
   const [category, setCategory] = useState<GoalCategory>(goal?.category ?? "personal");
-  const [icon, setIcon] = useState(goal ? resolveGoalIcon(goal.icon, goal.category) : categoryMeta("personal").icon);
-  const [iconTouched, setIconTouched] = useState(editing);
   const [target, setTarget] = useState(goal ? String(goal.targetAmount) : "");
   const [initial, setInitial] = useState("");
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? "");
@@ -326,8 +324,10 @@ function GoalForm(props: {
   const [reminder, setReminder] = useState(goal?.reminderEnabled ?? true);
   const [auto, setAuto] = useState(goal?.autoEnabled ?? false);
   const [autoAmount, setAutoAmount] = useState(goal?.autoAmount ? String(goal.autoAmount) : "");
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
@@ -339,45 +339,69 @@ function GoalForm(props: {
     if (!accountId) setAuto(false);
   }, [accountId]);
 
-  const estimate = useMemo(
-    () => estimateMonthly(Number(target) || 0, goal ? goal.currentAmount : Number(initial) || 0, targetDate),
-    [target, initial, targetDate, goal],
-  );
+  const values: GoalFormValues = { name, target, initial, targetDate, frequency, interval, contribution, accountId, auto, autoAmount };
+  const errors: GoalFormErrors = validateGoalForm(values, { editing, existingNames: props.existingNames });
 
-  function pickCategory(value: GoalCategory) {
-    setCategory(value);
-    if (!iconTouched) setIcon(categoryMeta(value).icon);
-  }
+  const visibleError = (field: keyof GoalFormErrors) => (touched[field] || submitted ? errors[field] : undefined);
+  const touch = (field: string) => setTouched((t) => ({ ...t, [field]: true }));
+
+  const fieldAttrs = (field: keyof GoalFormErrors) => ({
+    "aria-invalid": visibleError(field) ? true : undefined,
+    "aria-describedby": visibleError(field) ? `sg-err-${field}` : undefined,
+    onBlur: () => touch(field),
+    style: visibleError(field) ? { borderColor: "var(--danger)" } : undefined,
+  });
+
+  const fieldError = (field: keyof GoalFormErrors) =>
+    visibleError(field) ? (
+      <p id={`sg-err-${field}`} className="auth-error" role="alert">
+        {visibleError(field)}
+      </p>
+    ) : null;
+
+  const planReady = contribution.trim() !== "" && !errors.contribution && !errors.interval;
+  const reminderOn = reminder && planReady;
+
+  const estimate = useMemo(
+    () =>
+      errors.target || errors.targetDate
+        ? 0
+        : estimateMonthly(Number(target) || 0, goal ? goal.currentAmount : Number(initial) || 0, targetDate),
+    [target, initial, targetDate, goal, errors.target, errors.targetDate],
+  );
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    if (!name.trim()) return setError("Give your goal a name.");
-    if (!(Number(target) > 0)) return setError("Enter a target amount greater than zero.");
+    setServerError(null);
+    setSubmitted(true);
+
+    if (Object.keys(errors).length > 0) {
+      window.setTimeout(() => document.querySelector<HTMLElement>('.sg-form [aria-invalid="true"]')?.focus(), 0);
+      return;
+    }
 
     const payload: GoalInput = {
       name: name.trim(),
       category,
-      icon,
       targetAmount: Number(target),
       targetDate: targetDate || null,
       frequency,
       customIntervalDays: frequency === "custom" ? Number(interval) : null,
-      contributionAmount: contribution ? Number(contribution) : null,
+      contributionAmount: contribution.trim() ? Number(contribution) : null,
       priority,
       accountId: accountId || null,
-      reminderEnabled: reminder,
+      reminderEnabled: reminderOn,
       autoEnabled: auto && !!accountId,
       autoAmount: auto && autoAmount ? Number(autoAmount) : null,
     };
-    if (!editing) payload.initialAmount = initial ? Number(initial) : 0;
+    if (!editing) payload.initialAmount = initial.trim() ? Number(initial) : 0;
 
     setBusy(true);
     try {
       const result = editing && goal ? await updateGoal(goal.id, payload) : await createGoal(payload);
       props.onSaved(result, editing ? "Goal updated." : "Goal created. Let's get saving!");
     } catch (err) {
-      setError(errorMessage(err));
+      setServerError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -396,10 +420,18 @@ function GoalForm(props: {
           </button>
         </div>
 
-        <form className="add-card-form sg-form" onSubmit={submit}>
+        <form className="add-card-form sg-form" onSubmit={submit} noValidate>
           <label>
             Goal name
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Emergency fund" maxLength={80} autoFocus required />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Emergency fund"
+              maxLength={80}
+              autoFocus
+              {...fieldAttrs("name")}
+            />
+            {fieldError("name")}
           </label>
 
           <div className="sg-field">
@@ -412,7 +444,7 @@ function GoalForm(props: {
                   role="radio"
                   aria-checked={category === c.value}
                   className={`sg-pill ${category === c.value ? "is-selected" : ""}`}
-                  onClick={() => pickCategory(c.value)}
+                  onClick={() => setCategory(c.value)}
                 >
                   <Icon name={c.icon} size={14} gap />
                   {c.label}
@@ -421,46 +453,50 @@ function GoalForm(props: {
             </div>
           </div>
 
-          <div className="sg-field">
-            <span className="sg-field__label">Icon</span>
-            <div className="sg-icons" role="radiogroup" aria-label="Icon">
-              {ICON_CHOICES.map((choice) => (
-                <button
-                  key={choice.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={icon === choice.key}
-                  aria-label={choice.label}
-                  title={choice.label}
-                  style={{ color: "var(--foreground)" }}
-                  className={`sg-icon-choice ${icon === choice.key ? "is-selected" : ""}`}
-                  onClick={() => {
-                    setIcon(choice.key);
-                    setIconTouched(true);
-                  }}
-                >
-                  <Icon name={choice.key} size={20} />
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="sg-row">
             <label>
               Target amount (R)
-              <input type="number" inputMode="decimal" min="1" step="0.01" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="10000" required />
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                placeholder="10000"
+                {...fieldAttrs("target")}
+              />
+              {fieldError("target")}
             </label>
             {!editing && (
               <label>
                 Already saved (R)
-                <input type="number" inputMode="decimal" min="0" step="0.01" value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="0" />
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  value={initial}
+                  onChange={(e) => setInitial(e.target.value)}
+                  placeholder="0"
+                  {...fieldAttrs("initial")}
+                />
+                {fieldError("initial")}
               </label>
             )}
           </div>
 
           <label>
-            Target date
-            <input type="date" value={targetDate} min={editing ? undefined : todayISO()} onChange={(e) => setTargetDate(e.target.value)} />
+            Target date (optional)
+            <input
+              type="date"
+              value={targetDate}
+              min={editing ? undefined : todayISO()}
+              max={maxGoalDate()}
+              onChange={(e) => setTargetDate(e.target.value)}
+              {...fieldAttrs("targetDate")}
+            />
+            {fieldError("targetDate")}
           </label>
           {estimate > 0 && (
             <p className="sg-hint">
@@ -481,12 +517,31 @@ function GoalForm(props: {
             {frequency === "custom" && (
               <label>
                 Every (days)
-                <input type="number" min="1" max="365" value={interval} onChange={(e) => setInterval(e.target.value)} />
+                <input
+                  type="number"
+                  min="1"
+                  max="365"
+                  step="1"
+                  value={interval}
+                  onChange={(e) => setInterval(e.target.value)}
+                  {...fieldAttrs("interval")}
+                />
+                {fieldError("interval")}
               </label>
             )}
             <label>
               Contribution (R)
-              <input type="number" inputMode="decimal" min="0" step="0.01" value={contribution} onChange={(e) => setContribution(e.target.value)} placeholder="Optional" />
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={contribution}
+                onChange={(e) => setContribution(e.target.value)}
+                placeholder="Optional"
+                {...fieldAttrs("contribution")}
+              />
+              {fieldError("contribution")}
             </label>
           </div>
 
@@ -502,8 +557,8 @@ function GoalForm(props: {
           </div>
 
           <label>
-            Linked account
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            Linked account (optional)
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} {...fieldAttrs("accountId")}>
               <option value="">None (manual tracking only)</option>
               {props.accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -512,14 +567,15 @@ function GoalForm(props: {
                 </option>
               ))}
             </select>
+            {fieldError("accountId")}
           </label>
 
           <div className="sg-toggles">
-            <label className="sg-check">
-              <input type="checkbox" checked={reminder} onChange={(e) => setReminder(e.target.checked)} />
+            <label className={`sg-check ${!planReady ? "is-disabled" : ""}`}>
+              <input type="checkbox" checked={reminderOn} disabled={!planReady} onChange={(e) => setReminder(e.target.checked)} />
               <span>
                 <b>Remind me when a contribution is due</b>
-                <small>Needs a contribution amount and frequency.</small>
+                <small>{planReady ? "We'll flag it on this page when it's due." : "Enter a contribution amount to turn this on."}</small>
               </span>
             </label>
             <label className={`sg-check ${!accountId ? "is-disabled" : ""}`}>
@@ -532,14 +588,24 @@ function GoalForm(props: {
             {auto && accountId && (
               <label>
                 Amount per income (R)
-                <input type="number" inputMode="decimal" min="1" step="0.01" value={autoAmount} onChange={(e) => setAutoAmount(e.target.value)} placeholder="500" required />
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  value={autoAmount}
+                  onChange={(e) => setAutoAmount(e.target.value)}
+                  placeholder="500"
+                  {...fieldAttrs("autoAmount")}
+                />
+                {fieldError("autoAmount")}
               </label>
             )}
           </div>
 
-          {error && (
+          {serverError && (
             <p className="auth-error" role="alert">
-              {error}
+              {serverError}
             </p>
           )}
 
@@ -794,7 +860,7 @@ function PlanTab(props: { goal: Goal; busy: boolean; onSave: (input: GoalInput) 
           </label>
           <label>
             Target date
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={locked} />
+            <input type="date" value={date} max={maxGoalDate()} onChange={(e) => setDate(e.target.value)} disabled={locked} />
           </label>
         </div>
         <button type="submit" className="button button--primary" disabled={props.busy || locked}>
@@ -935,7 +1001,7 @@ function GoalDrawer(props: {
       <aside className="sg-drawer" role="dialog" aria-modal="true" aria-label={`${goal.name} details`}>
         <header className="sg-drawer__head">
           <span className="sg-icon-tile sg-icon-tile--lg" style={{ ["--tint" as string]: meta.color, color: meta.color }} aria-hidden="true">
-            <Icon name={resolveGoalIcon(goal.icon, goal.category)} size={28} />
+            <Icon name={meta.icon} size={28} />
           </span>
           <div>
             <h2>{goal.name}</h2>
@@ -1240,6 +1306,11 @@ export default function SavingsGoalsView() {
     [goals],
   );
 
+  const existingNames = useMemo(
+    () => goals.filter((g) => g.status !== "archived" && g.id !== form?.goal?.id).map((g) => g.name),
+    [goals, form],
+  );
+
   const handleChanged = useCallback(
     (result: MutationResult, message?: string) => {
       const name = result.detail.goal.name;
@@ -1378,6 +1449,7 @@ export default function SavingsGoalsView() {
           goal={form.goal}
           accounts={accounts}
           defaultAccountId={defaultAccountId}
+          existingNames={existingNames}
           onClose={() => setForm(null)}
           onSaved={(result, message) => {
             setForm(null);
