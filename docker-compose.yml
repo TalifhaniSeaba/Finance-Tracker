@@ -1,4 +1,14 @@
 services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  
   backend:
     build:
       context: ./backend
@@ -10,6 +20,10 @@ services:
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       BANKLINK_API_URL: ${BANKLINK_API_URL:-https://api.banklink.co.za/v1}
       BANKLINK_REDIRECT_URL: ${BANKLINK_REDIRECT_URL:-http://localhost:3000/dashboard}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "${BACKEND_PORT:-5000}:5000"
     healthcheck:
