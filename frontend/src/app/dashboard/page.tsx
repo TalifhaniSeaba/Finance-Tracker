@@ -40,7 +40,7 @@ function readStoredAccountId(): string | null {
   try {
     return localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
   } catch {
-    return null; // storage can be blocked (private mode, strict cookie settings)
+    return null; 
   }
 }
 
@@ -49,7 +49,7 @@ function writeStoredAccountId(accountId: string | undefined) {
     if (accountId) localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
     else localStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
   } catch {
-    /* the selection simply isn't remembered */
+    
   }
 }
 
@@ -229,7 +229,7 @@ export default function DashboardPage() {
     const digitsOnly = value.replace(/\D/g, "").slice(0, 4);
     setAccountNumber(digitsOnly);
     if (hasInvalidChars) {
-      setFieldErrors((prev) => ({ ...prev, accountNumber: "Numbers only — letters are not allowed" }));
+      setFieldErrors((prev) => ({ ...prev, accountNumber: "Numbers only, letters are not allowed" }));
       return;
     }
     clearFieldError("accountNumber");
@@ -428,18 +428,26 @@ export default function DashboardPage() {
 
           {selectedAccount && (
             <section className="selected-source-banner">
-              <div>
-                <span className="data-source-panel__icon">
-                  <Icon name={selectedAccount.source === "banklink" ? "link" : "file"} size={18} />
-                </span>
-                <div>
-                  <p className="panel-kicker">Showing active account</p>
-                  <h3>{selectedAccount.name} · {selectedAccount.bank}</h3>
-                  <p>
-                    {selectedAccount.source === "banklink" ? "Banklink live feed" : `Statement import${selectedAccount.statementName ? ` · ${selectedAccount.statementName}` : ""}`} · {accountStatusLabel(selectedAccount)}
-                  </p>
-                </div>
-              </div>
+              <div style={{ minWidth: 0, maxWidth: "100%" }}>
+  <span className="data-source-panel__icon" style={{ flexShrink: 0 }}>
+    <Icon name={selectedAccount.source === "banklink" ? "link" : "file"} size={18} />
+  </span>
+  <div style={{ minWidth: 0, flex: 1 }}>
+    <p className="panel-kicker">Showing active account</p>
+    <h3 style={{ overflowWrap: "anywhere" }}>{selectedAccount.name} · {selectedAccount.bank}</h3>
+    {selectedAccount.source === "statement" && selectedAccount.statementName && (
+      <p
+        title={selectedAccount.statementName}
+        style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+      >
+        {selectedAccount.statementName}
+      </p>
+    )}
+    <p>
+      {selectedAccount.source === "banklink" ? "Banklink live feed" : "Statement import"} · {accountStatusLabel(selectedAccount)}
+    </p>
+  </div>
+</div>
               <div className="data-source-panel__actions">
                 {selectedAccount.source === "statement" && (
                   <button className="button button--outline" type="button" onClick={() => { setEditingAccount(selectedAccount); setBank(selectedAccount.bank); setAccountName(selectedAccount.name); setAccountNumber(selectedAccount.number === "0000" ? "" : selectedAccount.number); setMethod("statement"); setFieldErrors({}); setShowConnect(true); }}>
@@ -458,26 +466,26 @@ export default function DashboardPage() {
               <section className="dashboard-metrics" aria-label="Financial summary">
                 <MetricCard
                   title="Selected balance"
-                  value={balanceKnown ? balanceMoney(selectedAccount.balance) : "—"}
+                  value={balanceKnown ? balanceMoney(selectedAccount.balance) : "-"}
                   hint={overdrawn ? "Overdrawn" : balanceKnown ? "Closing balance" : "Awaiting imported data"}
                   icon="wallet"
                   primary
                 />
                 <MetricCard
                   title="Income"
-                  value={hasTransactions ? money(summary.income) : "—"}
+                  value={hasTransactions ? money(summary.income) : "-"}
                   hint={hasTransactions ? plural(summary.incomeCount, "credit") : "Awaiting imported data"}
                   icon="arrow-down-left"
                 />
                 <MetricCard
                   title="Expenses"
-                  value={hasTransactions ? money(summary.expenses) : "—"}
+                  value={hasTransactions ? money(summary.expenses) : "-"}
                   hint={hasTransactions ? plural(summary.expenseCount, "debit") : "Awaiting imported data"}
                   icon="arrow-up-right-small"
                 />
                 <MetricCard
                   title="Net savings"
-                  value={hasTransactions ? money(summary.net) : "—"}
+                  value={hasTransactions ? money(summary.net) : "-"}
                   hint={hasTransactions ? (summary.net < 0 ? "Spending exceeds income" : "Income minus expenses") : "Awaiting imported data"}
                   icon="target"
                 />

@@ -8,6 +8,11 @@ import crypto from "node:crypto";
 
 type AccountSource = "banklink" | "statement";
 
+
+function chunk<T>(items: T[], size = 100): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+}
+
 function toAccount(row: Record<string, unknown>) {
   const metadata = (row.metadata ?? {}) as Record<string, unknown>;
   const source = metadata.source === "statement" ? "statement" : "banklink";
@@ -32,13 +37,15 @@ function toAccount(row: Record<string, unknown>) {
   };
 }
 
-function transactionFingerprint(transaction: { date: string; amount: number; description: string; reference: string | null }) {
+function transactionFingerprint(transaction: { date: string; amount: number; description: string; reference: string | null; direction?: string; balance?: number | null }) {
   return crypto.createHash("sha256")
     .update([
       transaction.date,
       Number(transaction.amount).toFixed(2),
       transaction.description.trim().replace(/\s+/g, " ").toLowerCase(),
       (transaction.reference ?? "").trim().replace(/\s+/g, " ").toLowerCase(),
+      transaction.direction ?? "",
+      transaction.balance != null ? Number(transaction.balance).toFixed(2) : "",
     ].join("|"))
     .digest("hex");
 }
@@ -254,11 +261,13 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
     const periodStart = parsed.reduce((earliest, transaction) => transaction.date < earliest ? transaction.date : earliest, parsed[0]?.date ?? null);
     const periodEnd = parsed.reduce((latest, transaction) => transaction.date > latest ? transaction.date : latest, parsed[0]?.date ?? null);
     const fingerprints = parsed.map(transactionFingerprint);
-    const { data: existingTransactions, error: existingError } = fingerprints.length === 0
-      ? { data: [], error: null }
-      : await supabase.from("transactions").select("transaction_fingerprint").eq("account_id", accountId).in("transaction_fingerprint", fingerprints);
-    if (existingError) throw new Error(existingError.message);
-    const existingFingerprints = new Set((existingTransactions ?? []).map((transaction) => transaction.transaction_fingerprint).filter((fingerprint): fingerprint is string => Boolean(fingerprint)));
+    const existingTransactions = [];
+for (const batch of chunk(fingerprints)) {
+  const { data, error } = await supabase.from("transactions").select("transaction_fingerprint").eq("account_id", accountId).in("transaction_fingerprint", batch);
+  if (error) throw new Error(error.message);
+  existingTransactions.push(...(data ?? []));
+}
+      const existingFingerprints = new Set((existingTransactions ?? []).map((transaction) => transaction.transaction_fingerprint).filter((fingerprint): fingerprint is string => Boolean(fingerprint)));
     const newTransactions = parsed.filter((_, index) => fingerprints.indexOf(fingerprints[index]) === index && !existingFingerprints.has(fingerprints[index]));
     const overlapCount = parsed.length - newTransactions.length;
     const rows = newTransactions
@@ -296,8 +305,13 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
     if (rows.length > 0) {
       const { error: transactionError } = await supabase.from("transactions").upsert(rows, { onConflict: "account_id,transaction_fingerprint", ignoreDuplicates: true });
       if (transactionError) throw new Error(transactionError.message);
-      const { data: storedTransactions, error: storedError } = await supabase.from("transactions").select("id, transaction_type, category, classification_confidence, classification_source, raw_data").eq("account_id", accountId).in("transaction_fingerprint", rows.map((row) => row.transaction_fingerprint));
-      if (storedError) throw new Error(storedError.message);
+      const storedTransactions = [];
+for (const batch of chunk(rows.map((row) => row.transaction_fingerprint))) {
+  const { data, error } = await supabase.from("transactions").select("id, transaction_type, category, classification_confidence, classification_source, raw_data").eq("account_id", accountId).in("transaction_fingerprint", batch);
+  if (error) throw new Error(error.message);
+  storedTransactions.push(...(data ?? []));
+}
+      
       const classificationRows = (storedTransactions ?? []).map((transaction) => ({ transaction_id: transaction.id, classifier_version: "rules:v1", transaction_type: transaction.transaction_type, category: transaction.category, confidence: transaction.classification_confidence, source: "rules", raw_result: { source: transaction.classification_source, provider_data: transaction.raw_data } }));
       if (classificationRows.length > 0) {
         const { error: classificationError } = await supabase.from("classification_results").upsert(classificationRows, { onConflict: "transaction_id,classifier_version" });
@@ -307,7 +321,7 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
 
     const newestBalanceTransaction = parsed
       .filter((transaction) => transaction.balance != null && Number.isFinite(Number(transaction.balance)) && Math.abs(Number(transaction.balance)) < 100_000_000_000)
-      .sort((first, second) => second.date.localeCompare(first.date))[0];
+      .reduce<(typeof parsed)[number] | undefined>((latest, t) => (!latest || t.date >= latest.date ? t : latest), undefined)
     const latestBalance = newestBalanceTransaction?.balance != null ? Number(Number(newestBalanceTransaction.balance).toFixed(2)) : null;
     const balanceAsOf = newestBalanceTransaction?.date ?? null;
     const previousMetadata = (account.metadata ?? {}) as Record<string, unknown>;
@@ -323,6 +337,7 @@ export async function uploadStatement(req: AuthRequest, res: Response) {
     console.error("Statement import failed:", internalMessage);
     await supabase.from("statement_imports").update({ status: "failed", error_message: internalMessage }).eq("id", importId);
     const isStatementContentError = /statement|unsupported|password|scanned|readable|transaction rows|csv|pdf/i.test(internalMessage) && !/relation|column|constraint|sql|postgres|supabase|schema|bucket/i.test(internalMessage);
+    console.error("[statement upload]", internalMessage);
     const publicMessage = isStatementContentError ? internalMessage : "Unable to process this statement file. Please check the file and try again.";
     return res.status(422).json({ error: publicMessage });
   }
