@@ -1,0 +1,53 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - path: ${BACKEND_ENV_FILE:-./backend/.env}
+        required: false
+    environment:
+      PORT: 5000
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      BANKLINK_API_URL: ${BANKLINK_API_URL:-https://api.banklink.co.za/v1}
+      BANKLINK_REDIRECT_URL: ${BANKLINK_REDIRECT_URL:-http://localhost:3000/dashboard}
+    ports:
+      - "${BACKEND_PORT:-5000}:5000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://127.0.0.1:5000}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-https://gljwsuxhjgcnapyowkez.supabase.co}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdsandzdXhoamdjbmFweW93a2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1NTQ0MzUsImV4cCI6MjA5ODEzMDQzNX0.r0udSse6tcd_leb06YmF0MgP88L9Q6BxC9kVT88NNOY}
+    environment:
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
