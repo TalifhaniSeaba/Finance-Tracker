@@ -7,5 +7,5 @@ module.exports = {
         "^@/(.*)$": "<rootDir>/src/$1",
     },
     modulePathIgnorePatterns: ["<rootDir>/.next/"],
-    testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/node_modules/"],
+    testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/node_modules/", "<rootDir>/e2e/"],
 };
