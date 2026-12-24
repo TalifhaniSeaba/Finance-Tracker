@@ -2,10 +2,12 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 
 import { login } from "../services/authServices";
 import { validateLogin } from "../utils/validators";
+import { supabase } from "../../../lib/supabase";
 
 export default function LoginPage() {
 
@@ -22,6 +24,11 @@ export default function LoginPage() {
     const [serverError, setServerError] = useState("");
 
     const [loading, setLoading] = useState(false);
+    const [mfaFactorId, setMfaFactorId] = useState("");
+    const [mfaQrCode, setMfaQrCode] = useState("");
+    const [mfaSecret, setMfaSecret] = useState("");
+    const [mfaCode, setMfaCode] = useState("");
+    const [mfaMode, setMfaMode] = useState<"verify" | "enroll" | null>(null);
 
     async function handleSubmit(
         e: FormEvent<HTMLFormElement>
@@ -58,6 +65,31 @@ export default function LoginPage() {
 
             if (data.session?.access_token) {
 
+                if (data.user?.role === "admin") {
+                    const { error: sessionError } = await supabase.auth.setSession({
+                        access_token: data.session.access_token,
+                        refresh_token: data.session.refresh_token,
+                    });
+                    if (sessionError) throw sessionError;
+                    const { data: factorData, error: factorError } = await supabase.auth.mfa.listFactors();
+                    if (factorError) throw factorError;
+                    const factor = factorData.totp.find((item) => item.status === "verified") ?? factorData.totp[0];
+                    if (factor) {
+                        setMfaFactorId(factor.id);
+                        setMfaMode("verify");
+                        setServerError("");
+                        return;
+                    }
+                    const { data: enrollment, error: enrollmentError } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "FINATS administrator" });
+                    if (enrollmentError) throw enrollmentError;
+                    setMfaFactorId(enrollment.id);
+                    setMfaQrCode(enrollment.totp.qr_code);
+                    setMfaSecret(enrollment.totp.secret);
+                    setMfaMode("enroll");
+                    setServerError("");
+                    return;
+                }
+
                 localStorage.setItem(
                     "access_token",
                     data.session.access_token
@@ -79,6 +111,23 @@ export default function LoginPage() {
 
             setLoading(false);
 
+        }
+    }
+
+    async function verifyAdminMfa() {
+        setServerError("");
+        setLoading(true);
+        try {
+            const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfaFactorId, code: mfaCode.trim() });
+            if (error) throw error;
+            const { data } = await supabase.auth.getSession();
+            if (!data.session?.access_token) throw new Error("Administrator session could not be confirmed.");
+            localStorage.setItem("access_token", data.session.access_token);
+            router.push("/admin");
+        } catch {
+            setServerError("The verification code was not accepted. Check your authenticator and try again.");
+        } finally {
+            setLoading(false);
         }
     }
 
@@ -108,7 +157,16 @@ export default function LoginPage() {
                     <p>Enter your details to access your financial overview.</p>
                 </div>
 
-                <form className="auth-form" onSubmit={handleSubmit}>
+                {mfaMode ? <section className="admin-login-mfa" aria-live="polite">
+                    <h2>{mfaMode === "enroll" ? "Set up administrator MFA" : "Verify administrator sign in"}</h2>
+                    <p>{mfaMode === "enroll" ? "Scan this QR code with an authenticator app, then enter its six digit code." : "Enter the current six digit code from your authenticator app."}</p>
+                    {mfaQrCode && <Image className="admin-login-mfa__qr" src={mfaQrCode} alt="Authenticator setup QR code" width={192} height={192} unoptimized />}
+                    {mfaSecret && <p className="admin-login-mfa__secret">Manual setup key: <code>{mfaSecret}</code></p>}
+                    <label className="auth-field" htmlFor="admin-mfa-code">Authenticator code</label>
+                    <input id="admin-mfa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))} />
+                    {serverError && <p className="auth-error" role="alert">{serverError}</p>}
+                    <button type="button" disabled={loading || mfaCode.length < 6} onClick={() => void verifyAdminMfa()}>{loading ? "Verifying…" : "Verify and continue"}</button>
+                </section> : <form className="auth-form" onSubmit={handleSubmit}>
 
                 <div className="auth-field">
                     <label htmlFor="login-email">Email</label>
@@ -161,6 +219,7 @@ export default function LoginPage() {
                 </button>
 
                 </form>
+                }
 
                 <p className="auth-switch">
                     Don&apos;t have an account? <Link href="/signup">Create one</Link>

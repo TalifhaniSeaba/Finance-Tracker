@@ -9,6 +9,7 @@
     "dev": "tsx index.ts",
     "build": "tsc --outDir dist --noEmit false",
     "start": "tsx index.ts",
+    "admin:set-role": "tsx scripts/set-admin-role.ts",
     "lint": "eslint ."
   },
   "keywords": [],

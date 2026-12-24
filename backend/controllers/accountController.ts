@@ -5,6 +5,7 @@ import { banklinkBankId, banklinkConfig, banklinkRequest } from "../src/config/b
 import { classifyTransaction } from "../services/transactionClassifier";
 import { parseCsvStatement, parsePdfStatement } from "../services/statementParser";
 import crypto from "node:crypto";
+import { writeAuditLog } from "../services/auditLog";
 
 type AccountSource = "banklink" | "statement";
 
@@ -107,6 +108,8 @@ export async function createAccount(req: AuthRequest, res: Response) {
     return res.status(500).json({ error: "Unable to create account right now." });
   }
 
+  await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "account_created", result: "success", request: req, metadata: { source } });
+
   return res.status(201).json({ account: toAccount(data) });
 }
 
@@ -189,6 +192,8 @@ export async function startBanklinkConnection(req: AuthRequest, res: Response) {
     await supabase.from("bank_connections").delete().eq("id", connection.id).eq("user_id", req.user!.id);
     return res.status(500).json({ error: "Unable to connect the account." });
   }
+
+  await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "banklink_connected", result: "success", request: req });
 
   return res.status(200).json({ account: toAccount(updatedAccount), authorizationUrl: requestData.url });
 }
@@ -340,6 +345,7 @@ for (const batch of chunk(rows.map((row) => row.transaction_fingerprint))) {
     const { data: updatedAccount, error: accountUpdateError } = await supabase.from("bank_accounts").update({ status: "connected", ...(shouldUpdateBalance ? { balance: latestBalance } : {}), last_synced_at: now, metadata: { ...previousMetadata, source: "statement", statement_name: fileName, balance_source: "statement", ...(shouldUpdateBalance && balanceAsOf ? { balance_as_of: balanceAsOf } : {}), last_statement_upload_at: now, ...(periodStart ? { statement_period_start: periodStart } : {}), ...(periodEnd ? { statement_period_end: periodEnd } : {}), last_statement_import_id: importId } }).eq("id", accountId).eq("user_id", req.user!.id).select("id, name, account_last4, balance, currency, status, last_synced_at, metadata, created_at").single();
     if (accountUpdateError || !updatedAccount) throw new Error(accountUpdateError?.message ?? "Unable to update account after import.");
     await supabase.from("statement_imports").update({ status: "completed", transaction_count: rows.length, processed_at: now, metadata: { period_start: periodStart, period_end: periodEnd, parsed_count: parsed.length, new_count: rows.length, overlap_count: overlapCount } }).eq("id", importId);
+    await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "statement_uploaded", result: "success", request: req, metadata: { fileType: verifiedMimeType, fileSizeBytes: buffer.byteLength, transactionCount: rows.length } });
     return res.status(201).json({ import: { id: importId, status: "completed", transactionCount: rows.length, parsedCount: parsed.length, overlapCount, periodStart, periodEnd }, account: toAccount(updatedAccount) });
   } catch (error: unknown) {
     const internalMessage = error instanceof Error ? error.message : "Unable to parse statement.";
@@ -347,6 +353,7 @@ for (const batch of chunk(rows.map((row) => row.transaction_fingerprint))) {
     console.error("Statement import failed.");
     await supabase.from("statement_imports").update({ status: "failed", error_message: "Unable to process this statement file." }).eq("id", importId);
     const isStatementContentError = /statement|unsupported|password|scanned|readable|transaction rows|csv|pdf/i.test(internalMessage) && !/relation|column|constraint|sql|postgres|supabase|schema|bucket/i.test(internalMessage);
+    await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "statement_upload_failed", result: "failure", request: req, metadata: { fileType: verifiedMimeType, fileSizeBytes: buffer.byteLength } });
     console.error("[statement upload]", internalMessage);
     const publicMessage = isStatementContentError ? "The statement could not be read. Check the file and try again." : "Unable to process this statement file. Please check the file and try again.";
     return res.status(422).json({ error: publicMessage });
@@ -393,6 +400,7 @@ export async function updateAccount(req: AuthRequest, res: Response) {
     console.error("Failed to update account:", error?.message);
     return res.status(500).json({ error: "Unable to update account right now." });
   }
+  await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "account_updated", result: "success", request: req });
   return res.status(200).json({ account: toAccount(data) });
 }
 
@@ -407,5 +415,6 @@ export async function deleteAccount(req: AuthRequest, res: Response) {
     console.error("Failed to delete account:", error.message);
     return res.status(500).json({ error: "Unable to delete account right now." });
   }
+  await writeAuditLog({ actorId: req.user!.id, targetUserId: req.user!.id, action: "account_deleted", result: "success", request: req });
   return res.status(204).send();
 }

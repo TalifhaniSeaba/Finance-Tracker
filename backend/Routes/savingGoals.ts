@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/authenticate";
 import { savingsGoalsController as c } from "../controllers/savingsController";
+import { auditUserRequest } from "../services/auditLog";
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, auditUserRequest);
 
 router.get("/accounts", c.listAccounts);
 router.post("/sync", c.sync);

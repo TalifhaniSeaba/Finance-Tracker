@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { createUserSupabaseClient, supabase, supabaseAuth } from "../src/config/supabase";
+import { writeAuditLog } from "../services/auditLog";
 
 
 function extractBearerToken(req: Request): string | null {
@@ -64,6 +65,7 @@ export const register = async (req: Request, res: Response) => {
         error: "Unable to complete registration. Please try again.",
       });
     }
+    await writeAuditLog({ targetUserId: user.id, action: "user_registered", result: "success", request: req });
 
     return res.status(201).json({
       message: "User registered successfully",
@@ -97,16 +99,20 @@ export const login = async (req: Request, res: Response) => {
 
     if (error || !data.user || !data.session) {
       if (error) console.error("Login failed:", error.message);
+      await writeAuditLog({ action: "login_failure", result: "failure", request: req });
       return res.status(401).json({
         error: "Invalid email or password.",
       });
     }
+
+    await writeAuditLog({ actorId: data.user.id, targetUserId: data.user.id, action: "login_success", result: "success", request: req });
 
     return res.status(200).json({
       message: "Login successful",
       user: {
         id: data.user.id,
         email: data.user.email,
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
       session: {
         access_token: data.session.access_token,
@@ -178,7 +184,7 @@ export const getCurrentUser = async (req: Request, res: Response) => {
         email: data.user.email,
         first_name: profile?.first_name ?? "",
         last_name: profile?.last_name ?? "",
-        role: profile?.role ?? "user",
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
     });
   } catch (error: unknown) {
@@ -223,13 +229,15 @@ export const updateProfile = async (req: Request, res: Response) => {
       return res.status(500).json({ error: "Unable to update your profile." });
     }
 
+    await writeAuditLog({ actorId: data.user.id, targetUserId: data.user.id, action: "profile_updated", result: "success", request: req });
+
     return res.status(200).json({
       user: {
         id: data.user.id,
         email: data.user.email,
         first_name: profile?.first_name ?? firstName,
         last_name: profile?.last_name ?? lastName,
-        role: profile?.role ?? "user",
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
     });
   } catch (error: unknown) {

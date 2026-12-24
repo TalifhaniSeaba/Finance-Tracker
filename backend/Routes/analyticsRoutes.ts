@@ -8,9 +8,10 @@ import {
   exportAnalyticsPdf,
 } from '../controllers/analyticsController';
 import { aiLimiter } from '../middleware/rateLimit';
+import { auditUserRequest } from '../services/auditLog';
 
 const router = Router();
-router.use(authenticate); 
+router.use(authenticate, auditUserRequest);
 
 router.get('/', getFullAnalytics);
 router.get('/ai-insights', aiLimiter, getAiInsights);

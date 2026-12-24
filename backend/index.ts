@@ -15,6 +15,7 @@ import { authenticate, AuthRequest } from "./middleware/authenticate";
 
 import savingsGoalsRoutes from "./Routes/savingGoals";
 import { generalLimiter } from "./middleware/rateLimit";
+import adminRoutes from "./Routes/adminRoutes";
 
 dotenv.config();
 void prewarmGeminiModel();
@@ -54,6 +55,7 @@ app.use("/api/accounts", accountRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use("/api/savings-goals", savingsGoalsRoutes);
+app.use("/api/admin", adminRoutes);
 
 
 app.get("/", (_req, res) => {
