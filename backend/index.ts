@@ -14,6 +14,7 @@ import { emitToUser } from "./src/socket";
 import { authenticate, AuthRequest } from "./middleware/authenticate";
 
 import savingsGoalsRoutes from "./Routes/savingGoals";
+import { generalLimiter } from "./middleware/rateLimit";
 
 dotenv.config();
 void prewarmGeminiModel();
@@ -34,6 +35,9 @@ app.use(cors({
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 }));
+
+// Broad abuse protection. This runs before authentication, so it is keyed by IP.
+app.use("/api", generalLimiter);
 
 app.post("/dev/socket-ping", authenticate, (req: AuthRequest, res) => {
   emitToUser(req.user!.id, "test:ping", { at: new Date().toISOString() });
