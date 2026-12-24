@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { supabase } from "../src/config/supabase";
+import { supabaseAuth } from "../src/config/supabase";
 import type { User } from "@supabase/supabase-js";
 
 
@@ -8,7 +8,7 @@ export interface AuthRequest extends Request {
 }
 
 export const verifyToken = async (token: string): Promise<User | null> => {
-  const { data, error } = await supabase.auth.getUser(token);
+  const { data, error } = await supabaseAuth.auth.getUser(token);
   if (error || !data.user) return null;
   return data.user;
 };
@@ -34,7 +34,7 @@ export const authenticate = async (
       });
     }
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabaseAuth.auth.getUser(token);
 
     if (error || !data.user) {
       return res.status(401).json({

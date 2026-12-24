@@ -30,7 +30,9 @@ const createLimiter = (
     keyGenerator,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    passOnStoreError: true, // let requests through if the store errors
+    // Rate limiting protects authentication and paid/expensive operations. If
+    // Redis is unavailable, reject requests instead of silently disabling it.
+    passOnStoreError: false,
     message: { error: "Too many requests. Please try again later." },
     store: new RedisStore({
       prefix: `rl:${name}:`,

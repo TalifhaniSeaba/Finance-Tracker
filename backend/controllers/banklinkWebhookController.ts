@@ -118,7 +118,8 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
 
   const { data: storedEvent, error: storeError } = await supabase
     .from("webhook_events")
-    .insert({ provider: "banklink", delivery_id: deliveryId, event_type: eventName, payload, processing_status: "received" })
+    // Keep an audit record without persisting raw transaction/account details.
+    .insert({ provider: "banklink", delivery_id: deliveryId, event_type: eventName, payload: { reference: payload.reference ?? null, transaction_count: Array.isArray(payload.transactions) ? payload.transactions.length : 0 }, processing_status: "received" })
     .select("id")
     .single();
 
@@ -216,9 +217,8 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
 
     return res.status(200).json({ received: true, processed: true, transactions: rows.length });
   } catch (error: unknown) {
-    const internalMessage = error instanceof Error ? error.message : "Unable to process webhook.";
-    console.error("Banklink webhook processing failed:", internalMessage);
-    await supabase.from("webhook_events").update({ processing_status: "failed", processed_at: new Date().toISOString(), error_message: internalMessage }).eq("id", storedEvent.id);
+    console.error("Banklink webhook processing failed.");
+    await supabase.from("webhook_events").update({ processing_status: "failed", processed_at: new Date().toISOString(), error_message: "Processing failed; see restricted service diagnostics." }).eq("id", storedEvent.id);
     return res.status(500).json({ error: "Unable to process webhook." });
   }
 }

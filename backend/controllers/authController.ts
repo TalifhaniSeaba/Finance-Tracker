@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { createUserSupabaseClient, supabase } from "../src/config/supabase";
+import { createUserSupabaseClient, supabase, supabaseAuth } from "../src/config/supabase";
 
 
 function extractBearerToken(req: Request): string | null {
@@ -32,7 +32,7 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error } = await supabaseAuth.auth.signUp({
       email,
       password,
     });
@@ -90,7 +90,7 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabaseAuth.auth.signInWithPassword({
       email,
       password,
     });
@@ -123,7 +123,7 @@ export const login = async (req: Request, res: Response) => {
 
 export const logout = async (_req: Request, res: Response) => {
   try {
-    const { error } = await supabase.auth.signOut();
+    const { error } = await supabaseAuth.auth.signOut();
 
     if (error) {
       console.error("Logout failed:", error.message);
@@ -153,7 +153,7 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabaseAuth.auth.getUser(token);
 
     if (error || !data.user) {
       return res.status(401).json({
@@ -194,7 +194,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!token) return res.status(401).json({ error: "Authentication required." });
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabaseAuth.auth.getUser(token);
     if (error || !data.user) return res.status(401).json({ error: "Invalid or expired session." });
 
     const firstName = typeof req.body?.first_name === "string" ? req.body.first_name.trim().slice(0, 60) : "";

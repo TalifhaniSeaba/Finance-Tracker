@@ -45,8 +45,9 @@ app.post("/dev/socket-ping", authenticate, (req: AuthRequest, res) => {
 });
 
 
-app.post("/api/webhooks/banklink", express.raw({ type: "application/json" }), handleBanklinkWebhook);
-app.use(express.json({ limit: "15mb" }));
+app.post("/api/webhooks/banklink", express.raw({ type: "application/json", limit: "256kb" }), handleBanklinkWebhook);
+// A 10 MiB file expands to about 14 MiB as base64, plus JSON framing.
+app.use(express.json({ limit: "14mb" }));
 
 app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
