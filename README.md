@@ -24,6 +24,15 @@ Architecture: layered client/server application with a modular monolith API.
 
 See [architecture diagram and data flows](docs/architecture.md), [SRS](docs/SRS.md), and [Software Architecture Specification](docs/SAS.md).
 
+## Tech stack
+
+- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, and Recharts.
+- **Backend:** Node.js 22+, Express 5, TypeScript, and Socket.IO.
+- **Data and authentication:** Supabase Auth, PostgreSQL, and private Supabase Storage; Redis supports rate limiting and runtime services.
+- **Integrations:** Banklink for linked accounts and Google Gemini for optional AI insights.
+- **Reports and imports:** PDFKit for PDF exports, with CSV/PDF statement parsing.
+- **Tooling and deployment:** pnpm, Docker Compose, Jest, and Playwright.
+
 ## Project documents
 
 - [Software Requirements Specification (SRS)](docs/SRS.md)
