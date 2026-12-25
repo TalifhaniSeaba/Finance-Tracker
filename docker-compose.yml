@@ -3,7 +3,7 @@ services:
     image: redis:7-alpine
     command: sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy allkeys-lru'
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a strong URL-safe REDIS_PASSWORD in the deployment environment}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:? strong URL-safe REDIS_PASSWORD in the deployment environment}
     healthcheck:
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
