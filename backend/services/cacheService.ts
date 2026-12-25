@@ -28,7 +28,7 @@ export async function getOrSet<T>(
       const hit = await client.get(key);
       if (hit !== null) return JSON.parse(hit) as T;
     } catch {
-      
+      // A Redis read failure falls back to the source loader below.
     }
   }
 
@@ -38,7 +38,7 @@ export async function getOrSet<T>(
     try {
       await client.set(key, JSON.stringify(value), { EX: ttlSeconds });
     } catch {
-      
+      // Cache writes are best-effort; the source data has already been loaded.
     }
   }
 

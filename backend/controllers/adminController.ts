@@ -1,4 +1,4 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import { supabase, supabaseAuth } from "../src/config/supabase";
 import type { AuthRequest } from "../middleware/authenticate";
 import { writeAuditLog } from "../services/auditLog";
@@ -21,7 +21,7 @@ function safeReason(value: unknown) {
 }
 
 export async function listUsers(req: AuthRequest, res: Response) {
-  let page = parsePage(req.query.page);
+  const page = parsePage(req.query.page);
   const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase().slice(0, 120) : "";
   let directoryPage;
   if (search) {

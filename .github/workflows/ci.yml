@@ -208,12 +208,13 @@ jobs:
         env:
           E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
           E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           {
             echo "BACKEND_ENV_FILE=.env.ci"
             echo "SUPABASE_URL=${E2E_SUPABASE_URL:-https://example.supabase.co}"
             echo "SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY:-ci-dummy-key}"
-            echo "SUPABASE_SERVICE_ROLE_KEY=ci-dummy-service-role-key"
+            echo "SUPABASE_SERVICE_ROLE_KEY=${E2E_SUPABASE_SERVICE_ROLE_KEY:-ci-dummy-service-role-key}"
             echo "REDIS_PASSWORD=ci-dummy-redis-password"
             echo "NEXT_PUBLIC_SUPABASE_URL=${E2E_SUPABASE_URL:-https://example.supabase.co}"
             echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${E2E_SUPABASE_ANON_KEY:-ci-dummy-anon-key}"

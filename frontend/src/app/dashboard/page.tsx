@@ -107,7 +107,10 @@ export default function DashboardPage() {
   });
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
 
-  const transactions = transactionState.accountId === selectedAccountId ? transactionState.items : [];
+  const transactions = useMemo(
+    () => transactionState.accountId === selectedAccountId ? transactionState.items : [],
+    [transactionState.accountId, transactionState.items, selectedAccountId],
+  );
   const transactionsLoading = Boolean(selectedAccountId) && transactionState.accountId !== selectedAccountId;
   const transactionsFailed = transactionState.accountId === selectedAccountId && transactionState.failed;
 
@@ -229,7 +232,7 @@ export default function DashboardPage() {
     const digitsOnly = value.replace(/\D/g, "").slice(0, 4);
     setAccountNumber(digitsOnly);
     if (hasInvalidChars) {
-      setFieldErrors((prev) => ({ ...prev, accountNumber: "Numbers only, letters are not allowed" }));
+      setFieldErrors((prev) => ({ ...prev, accountNumber: "Numbers only — letters are not allowed" }));
       return;
     }
     clearFieldError("accountNumber");
@@ -466,26 +469,26 @@ export default function DashboardPage() {
               <section className="dashboard-metrics" aria-label="Financial summary">
                 <MetricCard
                   title="Selected balance"
-                  value={balanceKnown ? balanceMoney(selectedAccount.balance) : "-"}
+                  value={balanceKnown ? balanceMoney(selectedAccount.balance) : "—"}
                   hint={overdrawn ? "Overdrawn" : balanceKnown ? "Closing balance" : "Awaiting imported data"}
                   icon="wallet"
                   primary
                 />
                 <MetricCard
                   title="Income"
-                  value={hasTransactions ? money(summary.income) : "-"}
+                  value={hasTransactions ? money(summary.income) : "—"}
                   hint={hasTransactions ? plural(summary.incomeCount, "credit") : "Awaiting imported data"}
                   icon="arrow-down-left"
                 />
                 <MetricCard
                   title="Expenses"
-                  value={hasTransactions ? money(summary.expenses) : "-"}
+                  value={hasTransactions ? money(summary.expenses) : "—"}
                   hint={hasTransactions ? plural(summary.expenseCount, "debit") : "Awaiting imported data"}
                   icon="arrow-up-right-small"
                 />
                 <MetricCard
                   title="Net savings"
-                  value={hasTransactions ? money(summary.net) : "-"}
+                  value={hasTransactions ? money(summary.net) : "—"}
                   hint={hasTransactions ? (summary.net < 0 ? "Spending exceeds income" : "Income minus expenses") : "Awaiting imported data"}
                   icon="target"
                 />

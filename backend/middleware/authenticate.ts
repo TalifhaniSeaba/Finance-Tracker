@@ -97,7 +97,7 @@ export const requireAdmin = async (
       return res.status(403).json({ error: "Administrator multi-factor authentication is required." });
     }
     next();
-  } catch (error) {
+  } catch {
     console.error("Admin authorization check failed.");
     return res.status(503).json({ error: "Unable to verify administrator access." });
   }

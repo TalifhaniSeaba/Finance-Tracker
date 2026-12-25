@@ -216,7 +216,7 @@ export async function handleBanklinkWebhook(req: Request, res: Response) {
     await supabase.from("webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString() }).eq("id", storedEvent.id);
 
     return res.status(200).json({ received: true, processed: true, transactions: rows.length });
-  } catch (error: unknown) {
+  } catch {
     console.error("Banklink webhook processing failed.");
     await supabase.from("webhook_events").update({ processing_status: "failed", processed_at: new Date().toISOString(), error_message: "Processing failed; see restricted service diagnostics." }).eq("id", storedEvent.id);
     return res.status(500).json({ error: "Unable to process webhook." });

@@ -229,7 +229,7 @@ export async function listAccountTransactions(req: AuthRequest, res: Response) {
 export async function uploadStatement(req: AuthRequest, res: Response) {
   const maxFileBytes = 10 * 1024 * 1024;
   const accountId = req.params.accountId;
-  const { fileName, mimeType, contentBase64 } = req.body as { fileName?: string; mimeType?: string; contentBase64?: string };
+  const { fileName, contentBase64 } = req.body as { fileName?: string; contentBase64?: string };
   if (typeof fileName !== "string" || typeof contentBase64 !== "string" || !fileName || !contentBase64) return res.status(400).json({ error: "A statement file is required." });
   if (fileName.length > 255) return res.status(400).json({ error: "The statement file name is invalid." });
   if (contentBase64.length > Math.ceil(maxFileBytes / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(contentBase64)) {
