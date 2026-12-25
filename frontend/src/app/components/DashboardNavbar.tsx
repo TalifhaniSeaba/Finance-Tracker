@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import { getCurrentUser } from "../services/authServices";
 
-type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more" | "settings" | "logout" | "bell";
+type NavIcon = "grid" | "arrow" | "chart" | "wallet" | "target" | "file" | "menu" | "close" | "help" | "more" | "settings" | "logout" | "bell" | "shield";
 
 function NavIcon({ name }: { name: NavIcon }) {
   const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -24,6 +24,7 @@ function NavIcon({ name }: { name: NavIcon }) {
     settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2H12v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L7.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H5.8v-2.6H6a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6v-.2h2.6v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2V14H21a1.7 1.7 0 0 0-1.6 1Z" /></>,
     logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M14 3h7v18h-7" /></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+    shield: <><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" /><path d="m9 12 2 2 4-4" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -51,7 +52,9 @@ export default function DashboardNavbar() {
   });
   const [name, setName] = useState("Personal account");
   const [email, setEmail] = useState("Manual tracking");
+  const [isAdmin, setIsAdmin] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => {
     getCurrentUser()
@@ -59,6 +62,7 @@ export default function DashboardNavbar() {
         const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ");
         if (fullName) setName(fullName);
         if (user.email) setEmail(user.email);
+        setIsAdmin(user.role === "admin");
       })
       .catch(() => undefined);
   }, []);
@@ -66,13 +70,13 @@ export default function DashboardNavbar() {
   const logout = async () => {
     await supabase.auth.signOut().catch(() => undefined);
     try { window.localStorage.removeItem("access_token"); } catch { /* storage blocked */ }
-    window.location.assign("/login");
+    router.push("/login");
   };
 
   return <>
     <aside className={`dashboard-sidebar ${open ? "dashboard-sidebar--open" : ""}`}>
       <div className="dashboard-sidebar__top"><Link className="brand dashboard-brand" href="/"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span>FINATS</span></Link><button className="dashboard-mobile-close" type="button" aria-label="Close navigation" onClick={() => setOpen(false)}><NavIcon name="close" /></button></div>
-      <nav className="dashboard-nav" aria-label="Dashboard navigation"><p className="dashboard-nav__label">Workspace</p>{items.map((item) => { const active = item.href ? pathname === item.href : false; const content = <><NavIcon name={item.icon} /><span>{item.label}</span>{item.disabled && <span className="dashboard-nav__soon">Soon</span>}</>; return item.disabled ? <span className="dashboard-nav__item is-disabled" aria-disabled="true" key={item.label}>{content}</span> : <Link className={`dashboard-nav__item ${active ? "is-active" : ""}`} href={item.href ?? "/dashboard"} key={item.label} onClick={() => setOpen(false)}>{content}</Link>; })}</nav>
+      <nav className="dashboard-nav" aria-label="Dashboard navigation"><p className="dashboard-nav__label">Workspace</p>{items.map((item) => { const active = item.href ? pathname === item.href : false; const content = <><NavIcon name={item.icon} /><span>{item.label}</span>{item.disabled && <span className="dashboard-nav__soon">Soon</span>}</>; return item.disabled ? <span className="dashboard-nav__item is-disabled" aria-disabled="true" key={item.label}>{content}</span> : <Link className={`dashboard-nav__item ${active ? "is-active" : ""}`} href={item.href ?? "/dashboard"} key={item.label} onClick={() => setOpen(false)}>{content}</Link>; })}{isAdmin && <><p className="dashboard-nav__label dashboard-nav__label--admin">Administration</p><Link className={`dashboard-nav__item ${pathname.startsWith("/admin") ? "is-active" : ""}`} href="/admin" onClick={() => setOpen(false)}><NavIcon name="shield" /><span>Admin console</span></Link></>}</nav>
       <div className="dashboard-sidebar__bottom">
         <Link className="dashboard-help" href="/help"><span className="dashboard-help__mark"><NavIcon name="help" /></span><span><b>Need a hand?</b><small>Explore the guide</small></span><NavIcon name="arrow" /></Link>
         <div className="dashboard-profile-wrap">

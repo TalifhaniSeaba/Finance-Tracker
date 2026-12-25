@@ -40,7 +40,7 @@ function readStoredAccountId(): string | null {
   try {
     return localStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
   } catch {
-    return null; // storage can be blocked (private mode, strict cookie settings)
+    return null; 
   }
 }
 
@@ -49,7 +49,7 @@ function writeStoredAccountId(accountId: string | undefined) {
     if (accountId) localStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
     else localStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
   } catch {
-    /* the selection simply isn't remembered */
+    
   }
 }
 
@@ -107,7 +107,10 @@ export default function DashboardPage() {
   });
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
 
-  const transactions = transactionState.accountId === selectedAccountId ? transactionState.items : [];
+  const transactions = useMemo(
+    () => transactionState.accountId === selectedAccountId ? transactionState.items : [],
+    [transactionState.accountId, transactionState.items, selectedAccountId],
+  );
   const transactionsLoading = Boolean(selectedAccountId) && transactionState.accountId !== selectedAccountId;
   const transactionsFailed = transactionState.accountId === selectedAccountId && transactionState.failed;
 
@@ -428,18 +431,26 @@ export default function DashboardPage() {
 
           {selectedAccount && (
             <section className="selected-source-banner">
-              <div>
-                <span className="data-source-panel__icon">
-                  <Icon name={selectedAccount.source === "banklink" ? "link" : "file"} size={18} />
-                </span>
-                <div>
-                  <p className="panel-kicker">Showing active account</p>
-                  <h3>{selectedAccount.name} · {selectedAccount.bank}</h3>
-                  <p>
-                    {selectedAccount.source === "banklink" ? "Banklink live feed" : `Statement import${selectedAccount.statementName ? ` · ${selectedAccount.statementName}` : ""}`} · {accountStatusLabel(selectedAccount)}
-                  </p>
-                </div>
-              </div>
+              <div style={{ minWidth: 0, maxWidth: "100%" }}>
+  <span className="data-source-panel__icon" style={{ flexShrink: 0 }}>
+    <Icon name={selectedAccount.source === "banklink" ? "link" : "file"} size={18} />
+  </span>
+  <div style={{ minWidth: 0, flex: 1 }}>
+    <p className="panel-kicker">Showing active account</p>
+    <h3 style={{ overflowWrap: "anywhere" }}>{selectedAccount.name} · {selectedAccount.bank}</h3>
+    {selectedAccount.source === "statement" && selectedAccount.statementName && (
+      <p
+        title={selectedAccount.statementName}
+        style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+      >
+        {selectedAccount.statementName}
+      </p>
+    )}
+    <p>
+      {selectedAccount.source === "banklink" ? "Banklink live feed" : "Statement import"} · {accountStatusLabel(selectedAccount)}
+    </p>
+  </div>
+</div>
               <div className="data-source-panel__actions">
                 {selectedAccount.source === "statement" && (
                   <button className="button button--outline" type="button" onClick={() => { setEditingAccount(selectedAccount); setBank(selectedAccount.bank); setAccountName(selectedAccount.name); setAccountNumber(selectedAccount.number === "0000" ? "" : selectedAccount.number); setMethod("statement"); setFieldErrors({}); setShowConnect(true); }}>

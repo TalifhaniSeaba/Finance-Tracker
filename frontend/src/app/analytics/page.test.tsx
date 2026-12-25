@@ -4,6 +4,7 @@ import AnalyticsPage from './page';
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/analytics',
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
 
 jest.mock('recharts', () => ({

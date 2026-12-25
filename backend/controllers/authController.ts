@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
-import { createUserSupabaseClient, supabase } from "../src/config/supabase";
+import { createUserSupabaseClient, supabase, supabaseAuth } from "../src/config/supabase";
+import { writeAuditLog } from "../services/auditLog";
 
 
 function extractBearerToken(req: Request): string | null {
@@ -32,7 +33,7 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error } = await supabaseAuth.auth.signUp({
       email,
       password,
     });
@@ -64,6 +65,7 @@ export const register = async (req: Request, res: Response) => {
         error: "Unable to complete registration. Please try again.",
       });
     }
+    await writeAuditLog({ targetUserId: user.id, action: "user_registered", result: "success", request: req });
 
     return res.status(201).json({
       message: "User registered successfully",
@@ -90,23 +92,27 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabaseAuth.auth.signInWithPassword({
       email,
       password,
     });
 
     if (error || !data.user || !data.session) {
       if (error) console.error("Login failed:", error.message);
+      await writeAuditLog({ action: "login_failure", result: "failure", request: req });
       return res.status(401).json({
         error: "Invalid email or password.",
       });
     }
+
+    await writeAuditLog({ actorId: data.user.id, targetUserId: data.user.id, action: "login_success", result: "success", request: req });
 
     return res.status(200).json({
       message: "Login successful",
       user: {
         id: data.user.id,
         email: data.user.email,
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
       session: {
         access_token: data.session.access_token,
@@ -123,7 +129,7 @@ export const login = async (req: Request, res: Response) => {
 
 export const logout = async (_req: Request, res: Response) => {
   try {
-    const { error } = await supabase.auth.signOut();
+    const { error } = await supabaseAuth.auth.signOut();
 
     if (error) {
       console.error("Logout failed:", error.message);
@@ -153,7 +159,7 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       });
     }
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabaseAuth.auth.getUser(token);
 
     if (error || !data.user) {
       return res.status(401).json({
@@ -178,7 +184,7 @@ export const getCurrentUser = async (req: Request, res: Response) => {
         email: data.user.email,
         first_name: profile?.first_name ?? "",
         last_name: profile?.last_name ?? "",
-        role: profile?.role ?? "user",
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
     });
   } catch (error: unknown) {
@@ -194,7 +200,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!token) return res.status(401).json({ error: "Authentication required." });
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabaseAuth.auth.getUser(token);
     if (error || !data.user) return res.status(401).json({ error: "Invalid or expired session." });
 
     const firstName = typeof req.body?.first_name === "string" ? req.body.first_name.trim().slice(0, 60) : "";
@@ -223,13 +229,15 @@ export const updateProfile = async (req: Request, res: Response) => {
       return res.status(500).json({ error: "Unable to update your profile." });
     }
 
+    await writeAuditLog({ actorId: data.user.id, targetUserId: data.user.id, action: "profile_updated", result: "success", request: req });
+
     return res.status(200).json({
       user: {
         id: data.user.id,
         email: data.user.email,
         first_name: profile?.first_name ?? firstName,
         last_name: profile?.last_name ?? lastName,
-        role: profile?.role ?? "user",
+        role: data.user.app_metadata?.role === "admin" ? "admin" : "user",
       },
     });
   } catch (error: unknown) {

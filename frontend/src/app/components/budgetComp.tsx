@@ -169,12 +169,9 @@ type Draft = Record<string, { kind: 'fixed' | 'flexible'; limit: number }>;
 
 export function AllocationPlanner({ accountId, month, budget, onSaved }:
   { accountId: string; month: string; budget: BudgetView; onSaved: () => void }) {
-  const fromBudget = (): Draft =>
-    Object.fromEntries(budget.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }]));
-
   const [editing, setEditing] = useState(false);
   const [income, setIncome] = useState(budget.income);
-  const [draft, setDraft] = useState<Draft>(fromBudget);
+  const [draft, setDraft] = useState<Draft>(() => Object.fromEntries(budget.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }])));
   const [newCat, setNewCat] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -182,7 +179,7 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       setIncome(budget.income);
-      setDraft(fromBudget());
+      setDraft(Object.fromEntries(budget.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }])));
       setEditing(false);
     }, 0);
     return () => window.clearTimeout(timeout);
@@ -261,7 +258,7 @@ export function AllocationPlanner({ accountId, month, budget, onSaved }:
           {editing ? (
             <>
               <button className="bgt-btn" onClick={autoFill}>Auto-fill from history</button>
-              <button className="bgt-btn" onClick={() => { setEditing(false); setDraft(fromBudget()); setIncome(budget.income); }}>Cancel</button>
+              <button className="bgt-btn" onClick={() => { setEditing(false); setDraft(Object.fromEntries(budget.envelopes.map(e => [e.category, { kind: e.kind, limit: e.limit }]))); setIncome(budget.income); }}>Cancel</button>
               <button className="bgt-btn bgt-btn--primary" disabled={saving || unassigned < 0} onClick={save}>
                 {saving ? 'Saving…' : 'Save plan'}
               </button>

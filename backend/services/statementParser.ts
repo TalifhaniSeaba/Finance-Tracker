@@ -59,7 +59,7 @@ function resolveBankKey(bank: string): string | null {
   const normalized = bank.toLowerCase().trim();
   const exact = Object.keys(bankAliases).find((key) => key.toLowerCase() === normalized);
   if (exact) return exact;
-  return Object.keys(bankAliases).find((key) => bankAliases[key].some((alias) => alias === normalized)) ?? null;
+  return Object.keys(bankAliases).find((key) => bankAliases[key].some((alias) => aliasRegex(alias).test(normalized))) ?? null;
 }
 
 export function bankMatches(text: string, bank: string): boolean {
