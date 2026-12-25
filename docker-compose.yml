@@ -1,4 +1,16 @@
 services:
+  redis:
+    image: redis:7-alpine
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy allkeys-lru'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:? strong URL-safe REDIS_PASSWORD in the deployment environment}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  
   backend:
     build:
       context: ./backend
@@ -10,6 +22,10 @@ services:
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       BANKLINK_API_URL: ${BANKLINK_API_URL:-https://api.banklink.co.za/v1}
       BANKLINK_REDIRECT_URL: ${BANKLINK_REDIRECT_URL:-http://localhost:3000/dashboard}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "${BACKEND_PORT:-5000}:5000"
     healthcheck:
@@ -30,8 +46,8 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://127.0.0.1:5000}
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-https://gljwsuxhjgcnapyowkez.supabase.co}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdsandzdXhoamdjbmFweW93a2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1NTQ0MzUsImV4cCI6MjA5ODEzMDQzNX0.r0udSse6tcd_leb06YmF0MgP88L9Q6BxC9kVT88NNOY}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the public Supabase project URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?Set the public Supabase anon key}
     environment:
       PORT: 3000
       HOSTNAME: 0.0.0.0

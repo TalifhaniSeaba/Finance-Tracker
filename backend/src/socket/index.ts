@@ -44,3 +44,7 @@ export const initSocket = (httpServer: HttpServer) => {
 export const emitToUser = (userId: string, event: string, payload: unknown) => {
   io?.to(`user:${userId}`).emit(event, payload);
 };
+
+export const disconnectUserSockets = (userId: string) => {
+  io?.in(`user:${userId}`).disconnectSockets(true);
+};

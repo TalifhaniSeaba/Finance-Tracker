@@ -3,10 +3,11 @@ import { authenticate } from '../middleware/authenticate';
 import { validate } from '../middleware/validate';
 import * as c from '../controllers/budgetController';
 import { scopeParams, saveBody, autoBody, simBody, moveBody } from '../middleware/budgetValidators';
+import { auditUserRequest } from '../services/auditLog';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, auditUserRequest);
 
 router.get('/months', c.dataMonths); 
 

@@ -16,6 +16,7 @@ export interface loginResponse{
     user?: {
         id: string;
         email:string;
+        role?: "user" | "admin";
     };
 
     session?:{

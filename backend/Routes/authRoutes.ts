@@ -7,12 +7,13 @@ import {
   getCurrentUser,
   updateProfile,
 } from "../controllers/authController";
+import { authLimiter } from "../middleware/rateLimit";
 
 
 const router = Router();
 
-router.post("/register", register);
-router.post("/login", login);
+router.post("/register", authLimiter, register);
+router.post("/login", authLimiter, login);
 router.post("/logout", logout);
 router.get("/me", getCurrentUser);
 router.patch("/profile", updateProfile);

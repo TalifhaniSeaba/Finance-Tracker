@@ -14,6 +14,8 @@ import { emitToUser } from "./src/socket";
 import { authenticate, AuthRequest } from "./middleware/authenticate";
 
 import savingsGoalsRoutes from "./Routes/savingGoals";
+import { generalLimiter } from "./middleware/rateLimit";
+import adminRoutes from "./Routes/adminRoutes";
 
 dotenv.config();
 void prewarmGeminiModel();
@@ -35,20 +37,25 @@ app.use(cors({
     credentials: true
 }));
 
+// Broad abuse protection. This runs before authentication, so it is keyed by IP.
+app.use("/api", generalLimiter);
+
 app.post("/dev/socket-ping", authenticate, (req: AuthRequest, res) => {
   emitToUser(req.user!.id, "test:ping", { at: new Date().toISOString() });
   res.json({ ok: true });
 });
 
 
-app.post("/api/webhooks/banklink", express.raw({ type: "application/json" }), handleBanklinkWebhook);
-app.use(express.json({ limit: "15mb" }));
+app.post("/api/webhooks/banklink", express.raw({ type: "application/json", limit: "256kb" }), handleBanklinkWebhook);
+// A 10 MiB file expands to about 14 MiB as base64, plus JSON framing.
+app.use(express.json({ limit: "14mb" }));
 
 app.use("/api/auth", authRoutes);
 app.use("/api/accounts", accountRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use("/api/savings-goals", savingsGoalsRoutes);
+app.use("/api/admin", adminRoutes);
 
 
 app.get("/", (_req, res) => {

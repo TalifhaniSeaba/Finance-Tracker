@@ -33,7 +33,7 @@ export default function BudgetPage() {
       setMonth(isAvailable && stored ? stored : fallback);
     }, 0);
     return () => window.clearTimeout(timeout);
-  }, [account?.id]);
+  }, [account]);
 
   const selectMonth = (next: string) => {
     setMonth(next);
