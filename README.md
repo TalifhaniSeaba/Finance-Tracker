@@ -24,13 +24,23 @@ Architecture: layered client/server application with a modular monolith API.
 
 See [architecture diagram and data flows](docs/architecture.md), [SRS](docs/SRS.md), and [Software Architecture Specification](docs/SAS.md).
 
+## Project documents
+
+- [Software Requirements Specification (SRS)](docs/SRS.md)
+- [Software Architecture Specification (SAS)](docs/SAS.md)
+- [Architecture diagram and data flows](docs/architecture.md)
+- [Testing Policy](docs/TESTING_POLICY.md)
+- [Coding Standards](docs/CODING_STANDARDS.md)
+- [FINATS Brand Guide](docs/BRAND_GUIDE.md)
+- [FINATS User Manual](docs/USER_MANUAL.md)
+
 ## Repository layout
 
 ```text
 frontend/                 Next.js application
 backend/                  Express API, services, and Socket.IO server
 supabase/migrations/      Database schema, RLS, and storage migrations
-docs/                     SRS, SAS, architecture, workspace metadata
+docs/                     System specifications, architecture, policy, brand, and user docs
 ```
 
 ## Requirements
