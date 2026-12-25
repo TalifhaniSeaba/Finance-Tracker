@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1080" viewBox="0 0 1800 1080" role="img" aria-labelledby="title description">
+  <title id="title">Finance Tracker C4 container architecture</title>
+  <desc id="description">A layered client and server application. A user accesses a Next.js frontend, which calls a modular Express API. The API uses Redis and connects to Supabase, Banklink, and Gemini.</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f7f9fc"/><stop offset="1" stop-color="#edf2f7"/></linearGradient>
+    <linearGradient id="system" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f1f6fb"/><stop offset="1" stop-color="#eaf1f7"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#15324b" flood-opacity=".12"/></filter>
+    <marker id="arrowBlue" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#315d7c"/></marker>
+    <marker id="arrowPurple" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#7854a3"/></marker>
+    <marker id="arrowTeal" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#287f7a"/></marker>
+    <marker id="arrowGray" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#718397"/></marker>
+    <style>
+      .h1{font:700 34px Inter,Segoe UI,Arial,sans-serif;fill:#172f45}.sub{font:400 16px Inter,Segoe UI,Arial,sans-serif;fill:#526a80}
+      .eyebrow{font:700 11px Inter,Segoe UI,Arial,sans-serif;letter-spacing:1.15px;fill:#59738b}.boxTitle{font:700 19px Inter,Segoe UI,Arial,sans-serif;fill:#17334b}
+      .copy{font:400 14px Inter,Segoe UI,Arial,sans-serif;fill:#496176}.micro{font:600 11px Inter,Segoe UI,Arial,sans-serif;fill:#4e667d}.section{font:700 13px Inter,Segoe UI,Arial,sans-serif;letter-spacing:1px;fill:#47627a}
+      .system{fill:url(#system);stroke:#7893aa;stroke-width:2;rx:24}.tier{fill:#f8fbfe;stroke:#d5e0e9;stroke-width:1.3;rx:18}.externalBoundary{fill:#f7f9fc;stroke:#a5b5c4;stroke-width:1.5;stroke-dasharray:8 7;rx:22}
+      .card{fill:#fff;stroke:#b8c9d8;stroke-width:1.5;rx:16;filter:url(#shadow)}.appCard{fill:#fff;stroke:#6f96b5;stroke-width:2;rx:17;filter:url(#shadow)}
+      .apiCard{fill:#e9f2fa;stroke:#3f7195;stroke-width:2;rx:18;filter:url(#shadow)}.tag{fill:#dceaf5;rx:8}.tagText{font:700 10px Inter,Segoe UI,Arial,sans-serif;letter-spacing:.5px;fill:#365d7b}
+      .call{fill:none;stroke:#315d7c;stroke-width:2.5;marker-end:url(#arrowBlue);stroke-linecap:round;stroke-linejoin:round}.auth{fill:none;stroke:#718397;stroke-width:2.3;marker-end:url(#arrowGray);stroke-linecap:round;stroke-linejoin:round}
+      .event{fill:none;stroke:#7854a3;stroke-width:2.5;stroke-dasharray:8 6;marker-end:url(#arrowPurple);stroke-linecap:round;stroke-linejoin:round}.ai{fill:none;stroke:#287f7a;stroke-width:2.5;marker-end:url(#arrowTeal);stroke-linecap:round;stroke-linejoin:round}
+      .labelbg{fill:#f7f9fc;stroke:#dbe4ec;stroke-width:1;rx:7}.label{font:600 11px Inter,Segoe UI,Arial,sans-serif;fill:#344e64}.legend{font:500 12px Inter,Segoe UI,Arial,sans-serif;fill:#496176}
+    </style>
+  </defs>
+  <rect width="1800" height="1080" fill="url(#canvas)"/>
+  <text x="56" y="62" class="h1">Finance Tracker</text>
+  <text x="56" y="91" class="sub">C4 container view · layered client/server application · modular monolith API</text>
+  <rect x="1422" y="42" width="322" height="36" rx="18" fill="#e4edf5"/>
+  <text x="1583" y="65" text-anchor="middle" class="section">SYSTEM STRUCTURE + INTERACTIONS</text>
+
+  <!-- Finance Tracker system boundary -->
+  <rect x="240" y="145" width="1010" height="585" class="system"/>
+  <text x="274" y="184" class="eyebrow">SOFTWARE SYSTEM</text>
+  <text x="274" y="211" class="boxTitle">Finance Tracker</text>
+  <text x="1220" y="211" text-anchor="end" class="micro">Own application components</text>
+
+  <!-- Logical application tiers -->
+  <rect x="270" y="235" width="340" height="455" class="tier"/>
+  <text x="295" y="267" class="section">PRESENTATION TIER</text>
+  <rect x="645" y="235" width="575" height="455" class="tier"/>
+  <text x="670" y="267" class="section">APPLICATION TIER + SUPPORTING RUNTIME</text>
+
+  <!-- C4 containers -->
+  <rect x="310" y="330" width="280" height="205" class="appCard"/>
+  <text x="336" y="363" class="eyebrow">CONTAINER · WEB APPLICATION</text>
+  <text x="336" y="397" class="boxTitle">Next.js frontend</text>
+  <text x="336" y="425" class="copy">React · TypeScript</text>
+  <text x="336" y="453" class="copy">Pages, forms, charts</text>
+  <text x="336" y="476" class="copy">Session-aware API client</text>
+  <rect x="336" y="493" width="142" height="25" class="tag"/><text x="347" y="510" class="tagText">WEB UI</text>
+
+  <rect x="700" y="300" width="480" height="300" class="apiCard"/>
+  <text x="730" y="334" class="eyebrow">CONTAINER · API APPLICATION</text>
+  <text x="730" y="370" class="boxTitle">Express API</text>
+  <text x="730" y="397" class="copy">Node.js · TypeScript · one backend process</text>
+  <line x1="730" y1="415" x2="1150" y2="415" stroke="#c8d9e7"/>
+  <text x="730" y="444" class="copy">Routes + controllers</text>
+  <text x="730" y="469" class="copy">Authentication · validation · rate limits</text>
+  <text x="730" y="494" class="copy">Analytics · budgets · savings · admin services</text>
+  <text x="730" y="519" class="copy">Statement parsing · Banklink webhook handling</text>
+  <rect x="730" y="542" width="183" height="30" class="tag"/><text x="743" y="562" class="tagText">REST API</text>
+  <rect x="924" y="542" width="190" height="30" class="tag"/><text x="937" y="562" class="tagText">SOCKET.IO SERVER</text>
+
+  <rect x="825" y="620" width="230" height="48" class="card"/>
+  <text x="844" y="641" class="eyebrow">CONTAINER · CACHE</text>
+  <text x="844" y="659" class="boxTitle" style="font-size:16px">Redis</text>
+
+  <!-- Person -->
+  <circle cx="112" cy="392" r="24" fill="#dce8f1" stroke="#66839b" stroke-width="2"/>
+  <path d="M65 469c5-33 22-50 47-50s42 17 47 50" fill="#dce8f1" stroke="#66839b" stroke-width="2" stroke-linecap="round"/>
+  <text x="112" y="499" text-anchor="middle" class="boxTitle" style="font-size:16px">User</text>
+  <text x="112" y="521" text-anchor="middle" class="copy">Browser</text>
+
+  <!-- Supabase external platform -->
+  <rect x="1300" y="145" width="440" height="585" class="externalBoundary"/>
+  <text x="1330" y="184" class="eyebrow">EXTERNAL MANAGED PLATFORM</text>
+  <text x="1330" y="211" class="boxTitle">Supabase</text>
+  <rect x="1340" y="245" width="360" height="105" class="card"/>
+  <text x="1365" y="277" class="eyebrow">IDENTITY</text>
+  <text x="1365" y="306" class="boxTitle">Supabase Auth</text>
+  <text x="1365" y="329" class="copy">Sessions · MFA · password reset</text>
+
+  <rect x="1340" y="382" width="360" height="125" class="card"/>
+  <text x="1365" y="414" class="eyebrow">RELATIONAL DATA STORE</text>
+  <text x="1365" y="444" class="boxTitle">PostgreSQL</text>
+  <text x="1365" y="468" class="copy">Finance · analytics · admin records</text>
+  <text x="1365" y="489" class="micro">RLS policies; API uses server-side service-role client</text>
+
+  <rect x="1340" y="540" width="360" height="105" class="card"/>
+  <text x="1365" y="572" class="eyebrow">OBJECT STORAGE</text>
+  <text x="1365" y="601" class="boxTitle">Private statement bucket</text>
+  <text x="1365" y="624" class="copy">Supabase Storage</text>
+
+  <!-- App-to-provider systems -->
+  <rect x="450" y="820" width="330" height="110" class="card"/>
+  <text x="478" y="852" class="eyebrow">EXTERNAL BANK CONNECTION</text>
+  <text x="478" y="884" class="boxTitle">Banklink</text>
+  <text x="478" y="907" class="copy">Link requests · signed webhooks</text>
+
+  <rect x="970" y="820" width="330" height="110" class="card"/>
+  <text x="998" y="852" class="eyebrow">EXTERNAL AI PROVIDER</text>
+  <text x="998" y="884" class="boxTitle">Google Gemini</text>
+  <text x="998" y="907" class="copy">Analytics insights · report content</text>
+
+  <!-- Directional relationships: each line points from initiator/sender to receiver -->
+  <path d="M160 430H310" class="call"/>
+  <rect x="178" y="396" width="112" height="25" class="labelbg"/><text x="234" y="413" text-anchor="middle" class="label">uses web app</text>
+
+  <path d="M590 382H700" class="call"/>
+  <rect x="597" y="350" width="96" height="24" class="labelbg"/><text x="645" y="366" text-anchor="middle" class="label">REST request</text>
+  <path d="M700 424H590" class="call"/>
+  <rect x="598" y="430" width="94" height="24" class="labelbg"/><text x="645" y="446" text-anchor="middle" class="label">JSON / PDF</text>
+  <path d="M590 476H700" class="call"/>
+  <rect x="596" y="483" width="98" height="24" class="labelbg"/><text x="645" y="499" text-anchor="middle" class="label">Socket.IO connect</text>
+  <path d="M700 516H590" class="event"/>
+  <rect x="596" y="520" width="98" height="24" class="labelbg"/><text x="645" y="536" text-anchor="middle" class="label">user events</text>
+
+  <!-- Browser auth path: routed above the system boundary to avoid crossing app calls -->
+  <path d="M540 330V218H1320V270H1340" class="auth"/>
+  <rect x="850" y="184" width="245" height="25" class="labelbg"/><text x="972" y="201" text-anchor="middle" class="label">Supabase JS · session / MFA / reset</text>
+
+  <path d="M1180 330H1260V297H1340" class="auth"/>
+  <rect x="1170" y="342" width="146" height="25" class="labelbg"/><text x="1243" y="359" text-anchor="middle" class="label">token / admin auth</text>
+
+  <path d="M1180 414H1340" class="call"/>
+  <rect x="1190" y="386" width="136" height="24" class="labelbg"/><text x="1258" y="402" text-anchor="middle" class="label">query / mutation</text>
+  <path d="M1340 468H1180" class="call"/>
+  <rect x="1190" y="472" width="136" height="24" class="labelbg"/><text x="1258" y="488" text-anchor="middle" class="label">query result</text>
+  <path d="M1180 553H1340" class="call"/>
+  <rect x="1190" y="525" width="136" height="24" class="labelbg"/><text x="1258" y="541" text-anchor="middle" class="label">statement upload</text>
+
+  <path d="M930 600V620" class="call"/>
+  <rect x="948" y="598" width="174" height="23" class="labelbg"/><text x="1035" y="614" text-anchor="middle" class="label">cache / rate-limit command</text>
+
+  <!-- Banklink link request and webhook are separate, opposite-direction flows -->
+  <path d="M780 580V745H600V820" class="call"/>
+  <rect x="616" y="714" width="157" height="24" class="labelbg"/><text x="694" y="730" text-anchor="middle" class="label">create link request</text>
+  <path d="M780 875V770H700V585" class="event"/>
+  <rect x="800" y="790" width="172" height="24" class="labelbg"/><text x="886" y="806" text-anchor="middle" class="label">signed webhook event</text>
+
+  <!-- Gemini request and response are each drawn from sender to receiver -->
+  <path d="M1025 580V735H1220V820" class="ai"/>
+  <rect x="1038" y="740" width="157" height="24" class="labelbg"/><text x="1116" y="756" text-anchor="middle" class="label">analytics context</text>
+  <path d="M970 850H900V600" class="ai"/>
+  <rect x="800" y="936" width="150" height="24" class="labelbg"/><text x="875" y="952" text-anchor="middle" class="label">generated insight</text>
+
+  <!-- Legend -->
+  <rect x="240" y="970" width="1500" height="70" rx="15" fill="#fff" stroke="#d2dde7"/>
+  <text x="270" y="1012" class="section">KEY</text>
+  <rect x="330" y="992" width="20" height="20" class="appCard"/><text x="361" y="1008" class="legend">Finance Tracker container</text>
+  <rect x="540" y="992" width="20" height="20" class="externalBoundary"/><text x="571" y="1008" class="legend">External system / platform</text>
+  <path d="M765 1002H820" class="call"/><text x="832" y="1008" class="legend">Synchronous request or response</text>
+  <path d="M1090 1002H1145" class="event"/><text x="1157" y="1008" class="legend">Asynchronous event / webhook</text>
+  <path d="M1430 1002H1485" class="ai"/><text x="1497" y="1008" class="legend">AI provider flow</text>
+  <text x="270" y="1030" class="micro">Arrows point from caller or event sender to receiver. Reverse arrows show separately drawn response or event flows.</text>
+</svg>
