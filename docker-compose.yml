@@ -5,7 +5,7 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a strong URL-safe REDIS_PASSWORD in the deployment environment}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
