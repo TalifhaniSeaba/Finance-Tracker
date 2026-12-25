@@ -1,237 +1,253 @@
-**Project Name:** Finance-Tracker
-**Project Owner:** Talifhani Seaba
+# Software Requirements Specification
 
-## 1. Introduction 
+**System:** Finance Tracker
+**Project owner:** Talifhani Seaba
+**Document version:** 1.0
+**Baseline date:** 25 December 2026
 
-The purpose of this document is to define the main objectives of the system, functional and non functional requirements,Use cases and User stories, Domain model and Architectural requirements for the finance tracker system.
+## 1. Introduction
 
-## 1.1 Main Objective 
+### 1.1 Purpose
 
-the main objective is to help users track their income,expenses,savings and financial habits, visualise financial behaviour through analytics dashboards, and make informed financial decisions.
+This document specifies the Finance Tracker application's scope, users, interfaces, functions, data, and quality characteristics. It describes capabilities present in the repository's frontend, backend, database migrations, and container configuration.
 
+### 1.2 Scope
 
-## 2. User stories
+Finance Tracker is a browser-based personal finance application. It supports account records, transaction ingestion through Banklink and statement files, financial analytics, monthly budgets, savings goals, and administrator account operations. Users can request PDF analytics exports and optional Gemini-generated insights.
 
-* **User:** An individual who wants to manage their personal finances.
-* **admin:** A technical user who manages the system.Monitor system performance,manage user accounts. 
+The application presents financial information and does not initiate payments or move money between real accounts.
 
-### user 
+### 1.3 Intended audience
 
-#### Authentication 
+This document is for the project owner, developers, maintainers, and reviewers of the application.
 
-* As a user, I want to register an account so that I can securely store my financial data.
-* As a user, I want to log into my account so that I can access my dashboard.
+### 1.4 Terms
 
-#### Transaction management
+- **RLS:** PostgreSQL row-level security.
+- **Statement import:** CSV or PDF upload processed into transaction records.
+- **Banklink webhook:** provider event delivered to the backend and checked using its signature.
+- **AI insight:** narrative generated from analytics data using Google's Gemini API.
 
-* As a user, I want to add income transactions so that I can track money I earn.
-* As a user, I want to add expense transactions so that I can track my spending.
-* As a user, I want to edit transactions so that I can correct mistakes.
-* As a user, I want to delete transactions so that I can remove incorrect entries.
-* As a user, I want to view all my transactions so that I can review my financial history.
-* As a user, I want to categorise transactions so that I can understand my spending habits.
+### 1.5 System references
 
-#### Analytics
+- [Architecture overview](architecture.md)
+- [Software Architecture Specification](SAS.md)
+- Database migrations in `supabase/migrations/`
+- Local service topology in `docker-compose.yml`
 
-* As a user, I want to view a financial dashboard so that I can see a summary of my finances.
-* As a user, I want to view income vs expense charts so that I can understand my financial balance. (filters: time period and category)
+## 2. Overall description
 
-#### Reports
+### 2.1 Product context
 
-* As a user, I want to generate financial reports so that I can review my finances over time.
-* As a user, I want to export my financial reports so that I can use it externally.
+The system contains a Next.js browser frontend and an Express API. Supabase provides authentication, PostgreSQL, and statement object storage. Redis supports backend cache and rate-limit functions. Banklink provides account-link requests and transaction webhooks. Gemini provides optional AI analytics content.
 
+### 2.2 User classes
 
-### admin
+- **User:** manages personal account records, transactions, budgets, goals, and analytics.
+- **Administrator:** accesses the protected administration console and account-support operations.
+- **External provider:** Banklink sends signed account events; Gemini receives analytics context for insight generation.
 
-* As an admin, I want to view registered users so that I can monitor system usage.
+### 2.3 Operating environment
 
-* As an admin, I want to deactivate user accounts so that I can handle misuse or security issues.
+- Browser frontend: Next.js 16, React 19, and TypeScript.
+- Backend: Node.js 22 or newer, Express 5, TypeScript, and Socket.IO.
+- Local container configuration: Docker Compose with frontend, backend, and Redis services.
+- Hosted dependencies: Supabase, Banklink, and Google Gemini.
 
-## 3. Use cases 
+### 2.4 Constraints
 
-### use case 1
+- The browser uses public Supabase URL and anon-key configuration. Service-role and provider credentials are backend configuration.
+- CSV and PDF statement uploads are limited to 10 MiB by the account upload controller.
+- Statement parsing depends on supported bank layouts and readable statement content.
+- AI insight generation depends on a configured Gemini key and available model.
+- Account and transaction currency fields are stored; the account presentation defaults to ZAR where currency is absent.
+- Banklink connection and webhook flows require provider configuration and a supported bank mapping.
 
-User Registration 
+## 3. External interface requirements
 
-* **Actor:** User 
-* **TUCBW:** The user accesses the registration page then creates the account
-* **TUCEW:**  User account is created and redirected to dashboard
+### 3.1 User interface
 
-### use case 2
+The frontend contains pages for the landing experience, login, signup, password reset, dashboard, transactions, budgets, savings goals, analytics, settings, help, and administration. Data-backed pages provide user-facing states and use the backend API and Supabase session information.
 
-login
+### 3.2 HTTP interface
 
-* **Actor:** User 
-* **TUCBW:** User navigates to login pag and enters credentials
-* **TUCEW:** User is authenticated successfully and redirected to dashboard
+The Express API exposes these route groups:
 
-### use case 3 
+| Route group | Operations |
+|---|---|
+| `/api/auth` | Registration, login, logout, current user, and profile updates |
+| `/api/accounts` | Account list/create/update/delete, account transactions, statement upload, and Banklink connection start |
+| `/api/analytics` | Analytics, AI insights, anomaly dismissal, and PDF export |
+| `/api/budgets` | Month list, budget retrieval and save, allocation, forecasts, simulations, suggestions, and fund adjustments |
+| `/api/savings-goals` | Goal and contribution operations, transaction-link candidates, and synchronization |
+| `/api/admin` | User directory, audit records, support notes, account status, session revocation, password reset, and operational status |
+| `/api/webhooks/banklink` | Banklink event receiver |
+| `/` | Backend health response |
 
-view dashboard
+Protected routes use authentication middleware. Administrative routes also use administrator authorization. API responses use JSON except generated PDF downloads.
 
-* **Actor:** User 
-* **TUCBW:** User logs into the system, redirected to dashboard
-* **TUCEW:** Dashboard is displayed with balanc,income,expenses,savings charts and calendar view
+### 3.3 Realtime interface
 
-### use case 4
+Socket.IO runs on the backend HTTP server. Connections are authenticated, and server events are delivered to user-specific rooms.
 
-Create, Read, Update, Delete Transcations
+### 3.4 External software interfaces
 
-* **Actor:** User 
-* **TUCBW:** User opens transaction and select action ( add, edit, delete, view)
-* **TUCEW:** Transaction is updated and dashboard reflects updated values. 
+- **Supabase Auth:** user authentication, session validation, and administrative identity operations.
+- **Supabase PostgreSQL:** finance, analytics, and administration data.
+- **Supabase Storage:** private statement-file storage.
+- **Banklink:** link-request API and webhook event delivery.
+- **Google Gemini:** AI insight/report generation.
+- **Redis:** cache and rate-limit state.
 
-### use case 5
+## 4. Functional requirements
 
-Categorize transactions
+### 4.1 Authentication and profile
 
-* **Actor:** User 
-* **TUCBW:** User selects a transaction and chooses category
-* **TUCEW:** catrgory is saved and analytics is updated
+- **FR-01:** Users can register with email and password, log in, and log out.
+- **FR-02:** The API provides current-user and profile-update operations.
+- **FR-03:** Protected account, analytics, budget, savings-goal, and admin routes validate the caller's authentication.
+- **FR-04:** The API restricts administration routes to users with the administrator role and an authenticated MFA (`aal2`) claim.
+- **FR-05:** Administrators can initiate user password resets and revoke user sessions.
 
-### use case 6
+### 4.2 Accounts and transactions
 
-Create Budget and receive alerts
+- **FR-06:** Users can create, list, update, and delete their own account records.
+- **FR-07:** Users can list transactions associated with an account they own.
+- **FR-08:** Account records support Banklink and statement-based sources.
+- **FR-09:** Users can start a Banklink connection for a supported bank.
+- **FR-10:** The backend validates Banklink webhook signatures, records webhook delivery identifiers, and processes account events.
+- **FR-11:** Users can upload CSV and PDF statements for an account, subject to the file-size limit and supported content formats.
+- **FR-12:** The backend stores statement files privately, parses supported rows, classifies transaction data, and records import results.
+- **FR-13:** Statement and provider transaction ingestion uses transaction identifiers and fingerprints to avoid duplicate records where those identifiers are available.
+- **FR-14:** Transaction records expose date, description, amount, type, category, currency, and available balance information.
 
-* **Actor:** User 
-* **TUCBW:** User sets budget limits
-* **TUCEW:** Budget is stored, alerts are triggered when exceeded
+### 4.3 Analytics and reports
 
-### use case 7
+- **FR-15:** Authenticated users can retrieve analytics for their finance data and selected periods.
+- **FR-16:** Analytics include income, expenses, cash flow, balances, category patterns, and savings measures derived from available transaction data.
+- **FR-17:** Analytics identifies supported anomaly types, and users can dismiss anomaly records.
+- **FR-18:** Users can request AI insights when Gemini configuration and service availability permit.
+- **FR-19:** Users can export an analytics report as a PDF.
 
-Create and track savings goals
+### 4.4 Budgets
 
+- **FR-20:** Users can list months with budget data and retrieve budgets by account and month.
+- **FR-21:** Users can save a monthly budget and its category envelopes.
+- **FR-22:** Budget operations include automatic allocation, forecasts, simulations, suggestions, and moving funds between envelopes.
 
-* **Actor:** User 
-* **TUCBW:** User opens savings goal page and enters the details 
-* **TUCEW:** Goal is stored and progresses over time
+### 4.5 Savings goals
 
-### use case 8
+- **FR-23:** Users can list, create, retrieve, update, change status, and delete savings goals.
+- **FR-24:** Users can add, update, and remove contributions for a goal.
+- **FR-25:** Users can retrieve eligible transaction candidates and synchronize supported automatic contributions.
+- **FR-26:** Goal progress is represented by goal and contribution records; the system does not perform a real-world transfer of funds.
 
-view analytics
+### 4.6 Administration and audit
 
-* **Actor:** User 
-* **TUCBW:** User selects date range and opens analytics
-* **TUCEW:** charts and trends are displayed
+- **FR-27:** Administrators can list and search registered users and view account/import counts and access status.
+- **FR-28:** Administrators can view user audit records and support notes and add support notes.
+- **FR-29:** Administrators can suspend or restore user access, revoke sessions, and initiate password resets.
+- **FR-30:** Administrators can retrieve operational status.
+- **FR-31:** Administrative actions are recorded in an append-only audit log. Audit metadata excludes credentials and statement/transaction contents.
 
-### use case 9
+### 4.7 Realtime events
 
+- **FR-32:** The backend supports authenticated Socket.IO connections and user-scoped event delivery.
 
-Generate Monthly Financial Report
+## 5. Data requirements
 
-* **Actor:** User
-* **TUCBW:** User requests report generation
-* **TUCEW:** PDF report is generated and downloaded
+### 5.1 Data entities
 
-### use case 10
+The database migrations define profiles, bank connections, bank accounts, transactions, classification results, statement imports, webhook events, budgets, budget envelopes, savings goals and contribution data, reports, analytics reports, anomalies, dismissed anomalies, admin audit logs, support notes, and admin user controls.
 
-Alert and Notification system
+### 5.2 Data characteristics
 
-* **Actor:** System
-* **TUCBW:** Budget exceeded and large transaction detected
-* **TUCEW:** Notification is delivered to user
+- Monetary columns use PostgreSQL numeric types.
+- User-owned finance records are associated with user identifiers.
+- Foreign keys, check constraints, and unique indexes enforce relationships, valid values, and deduplication rules.
+- Indexes support account/date, user/date, import, anomaly, and administrative lookups.
+- Migrations define owner-oriented row-level security policies for user-facing tables. Backend data operations use a server-side service-role client and explicit owner filters.
+- Statement storage uses a private Supabase Storage bucket with access policies.
+- Administrative audit records are append-only through a database trigger.
 
-### use case 11
+## 6. Quality characteristics
 
-Record User Activity
+### 6.1 Security
 
-* **Actor:** System
-* **TUCBW:** User performs any action
-* **TUCEW:** Action is stored in audit log database
+- Backend authentication middleware validates tokens for protected operations.
+- Administrative routes additionally check the administrator role.
+- Data queries scope records by user ownership. The backend uses a service-role Supabase client, which bypasses PostgreSQL RLS; database policies do not replace backend ownership checks.
+- The API applies general and route-specific rate limits, request validation, and body/file-size limits.
+- Banklink webhook requests are signature-checked before processing.
+- Backend errors are returned without raw internal exception details.
+- Supabase service-role and external provider credentials are consumed by backend services rather than the frontend.
 
+### 6.2 Reliability
 
-## 4. Functional Requirements
+- Banklink webhook delivery IDs and transaction uniqueness/fingerprint mechanisms support duplicate-safe processing.
+- Backend and frontend containers have health checks in Docker Compose; backend startup waits for Redis health, and frontend startup waits for backend health.
+- Statement imports record processing status and transaction counts.
 
-### 4.1 Authentication
+### 6.3 Usability and compatibility
 
-* The system shall allow users to register an account using email and password.
-* The system shall authenticate users securely using login credentials.
-* The system shall allow users to log out securely.
+- The product is delivered as a browser-based interface with pages covering authentication and the finance workflows listed in Section 3.1.
+- The frontend uses responsive styling and chart components for financial visualization.
 
-### 4.2 Transaction Managing
+### 6.4 Maintainability
 
-* The system shall allow users to create income and expense transactions.
-* The system shall allow users to read/view all transactions.
-* The system shall allow users to update existing transactions.
-* The system shall allow users to delete transactions.
+- Frontend, backend, and database migrations are maintained in separate repository directories.
+- Backend route modules, controllers, middleware, and services are separated by responsibility.
+- Frontend and backend package manifests define their own development, build, lint, and test commands.
 
-### 4.3 Categorization 
+## 7. Use cases
 
-* The system shall allow users to assign categories to transactions.
-* The system shall support predefined categories such as food, rent, transport, healthcare.
-* The system shall allow users to filter transactions by category.
+### UC-01: Import a statement
 
-### 4.4 Dashboard
+**Actor:** Authenticated user.
+**Precondition:** The user has an account record and a CSV or PDF statement within the upload limit.
+**Flow:** The user selects the account and file. The backend validates the request, stores the file, creates an import record, parses supported transactions, applies duplicate handling, updates account/import data, and returns the result.
+**Result:** Successfully parsed transaction rows are associated with the selected account; processing status is recorded.
 
-* The system shall display a financial dashboard showing total balance, income, expenses, and savings.
-* The system shall display a calendar view of financial activity and upcoming events.
-* The system shall display spending breakdown by category.
-* The system shall show financial trends over selected date ranges.
+### UC-02: Connect an account through Banklink
 
-### 4.5 Trend analysis
+**Actor:** Authenticated user.
+**Flow:** The user starts a connection for a supported bank. The backend requests a provider link and stores connection metadata. Banklink later delivers a signed webhook; the backend validates and processes the delivery.
+**Result:** Local connection/account state reflects processed provider events.
 
-* The system shall analyse transaction data over user-defined date ranges.
-* The system shall generate cash flow trends based on income and expenses.
-* The system shall support filtering analytics by time period. 
+### UC-03: Review and export analytics
 
-### 4.6 Budget systems
+**Actor:** Authenticated user.
+**Flow:** The user opens analytics, selects a supported period, reviews financial summaries and anomalies, optionally requests AI insights, and requests a PDF export.
+**Result:** Analytics data or a generated PDF is returned; the AI feature depends on Gemini availability.
 
-* The system shall allow users to create budgets per category.
-* The system shall track user spending against defined budgets.
-* The system shall notify users when budget limits are exceeded.
+### UC-04: Manage a budget
 
-### 4.7 Savings Goals
-* The system shall allow users to create savings goals with target amounts and deadlines.
-* The system shall track progress toward savings goals.
-* The system shall update goal progress based on user transactions.
-### 4.8 Report Generation
-* The system shall generate monthly financial reports in PDF format.
-* The system shall include income, expenses, charts, and insights in reports.
-* The system shall allow users to download generated reports.
-### 4.9 Notification System
-* The system shall send notifications for budget violations.
-* The system shall notify users of large transactions.
-* The system shall send alerts for savings goal progress updates.
-* The system shall notify users when monthly reports are ready.
-### 4.10 Audit Logging
-* The system shall record all user actions including login, logout, and CRUD operations.
-* The system shall log financial changes such as transaction creation, updates, and deletions.
-* The system shall maintain timestamped audit trails for all actions.
-### 4.11 System Administration
-* The system shall allow administrators to view user accounts.
-* The system shall allow administrators to monitor system activity logs.
-* The system shall allow administrators to manage system access and security controls.
+**Actor:** Authenticated user.
+**Flow:** The user selects an account and month, loads or saves budget envelopes, and may use allocation, forecast, simulation, suggestions, or fund adjustments.
+**Result:** Budget data is stored and available for subsequent retrieval.
 
-## 5. Non Functional Requirements
+### UC-05: Manage a savings goal
 
+**Actor:** Authenticated user.
+**Flow:** The user creates or edits a goal, manages contributions, inspects eligible transaction candidates, and changes goal status as needed.
+**Result:** Goal and contribution data are stored for progress display.
 
-### 5.1 Performance Requirements
-* The system shall load the dashboard within 2 seconds under normal conditions.
-* The system shall support concurrent users without performance degradation.
-* The system shall process transactions and update analytics in real-time or near real-time.
-### 5.2 Security Requirements
-* The system shall encrypt all sensitive user data in transit using HTTPS.
-* The system shall hash all user passwords using secure hashing algorithms.
-* The system shall implement token-based authentication (e.g., JWT).
-* The system shall restrict access to user-specific financial data.
-### 5.3 Reliability & Availability
-* The system shall maintain 99% uptime under normal operating conditions.
-* The system shall recover gracefully from server failures.
-* The system shall prevent data loss through reliable database storage.
-### 5.4 Usability Requirements
-* The system shall provide an intuitive and user-friendly interface.
-* The system shall be accessible on both desktop and mobile devices.
-* The system shall present financial data using clear and understandable visualisations.
-### 5.5 Maintainability
-* The system shall follow modular architecture (frontend, backend, analytics separation).
-* The system shall support CI/CD automation for testing and deployment.
-* The system shall be written in maintainable and documented code.
-### 5.6 Scalability
-* The system shall support future expansion to multi-user financial platforms.
-* The system shall be designed to handle increasing transaction volumes.
-* The system shall support integration with external financial APIs in future versions.
-### 5.7 Compatibility
-* The system shall be compatible with modern web browsers.
-* The system shall support cross-platform access (Windows, macOS, mobile browsers).
+### UC-06: Administer user access
 
+**Actor:** Administrator.
+**Flow:** The administrator searches the user directory, reviews audit/support details, and can add a note, change access status, revoke sessions, or initiate a reset.
+**Result:** The requested operation is performed and administrative activity is written to the audit log.
+
+## 8. Repository verification map
+
+| Requirement area | Source locations |
+|---|---|
+| Authentication and authorization | `backend/Routes/authRoutes.ts`, `backend/middleware/authenticate.ts`, `backend/controllers/authController.ts` |
+| Account and statement workflows | `backend/Routes/accountRoutes.ts`, `backend/controllers/accountController.ts`, `backend/services/statementParser.ts` |
+| Banklink integration | `backend/controllers/banklinkWebhookController.ts`, `backend/src/config/banklink.ts` |
+| Analytics and PDF export | `backend/Routes/analyticsRoutes.ts`, `backend/controllers/analyticsController.ts`, `backend/services/analyticsServices.ts` |
+| Budgets | `backend/Routes/budgetRoutes.ts`, `backend/controllers/budgetController.ts`, `backend/services/budgetServices.ts` |
+| Savings goals | `backend/Routes/savingGoals.ts`, `backend/controllers/savingsController.ts`, `backend/services/savinggoalsServices.ts` |
+| Administration and audit | `backend/Routes/adminRoutes.ts`, `backend/controllers/adminController.ts`, `backend/services/auditLog.ts` |
+| Persistent data and access policies | `supabase/migrations/` |
+| Runtime services | `docker-compose.yml`, `backend/package.json`, `frontend/package.json` |
